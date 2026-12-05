@@ -248,3 +248,94 @@ class TestAvailabilityEndpoint:
                 assert slot_start_local.hour >= 11, (
                     f"Slot at {slot['starts_at']} falls in blocked period"
                 )
+
+
+class TestSameDayAvailability:
+    def test_remaining_slots_respect_now_blocks_duration_and_buffers(
+        self, seeded_db, test_app_setup, monkeypatch
+    ):
+        from app.services import scheduling
+        from app.models.blocked_period import BlockedPeriod
+
+        today = datetime.date(2026, 12, 7)  # fixed Monday; seed: 09:00-17:00
+        def local(hour, minute=0):
+            return datetime.datetime.combine(
+                today, datetime.time(hour, minute), tzinfo=CLINIC_TZ
+            ).astimezone(datetime.timezone.utc)
+
+        monkeypatch.setattr(scheduling, "_utc_now", lambda: local(10))
+        seeded_db.add(BlockedPeriod(
+            starts_at=local(10, 30), ends_at=local(11),
+            reason="Synthetic same-day block", is_active=True,
+        ))
+        seeded_db.commit()
+        with _client(test_app_setup) as client:
+            response = client.get(
+                f"/api/v1/availability?service_code=urgent-care&start_date={today}&end_date={today}"
+            )
+            assert response.status_code == 200
+            slots = response.json()["slots"]
+            assert slots, "Same-day capacity must not be excluded"
+            starts = [datetime.datetime.fromisoformat(s["starts_at"]) for s in slots]
+            ends = [datetime.datetime.fromisoformat(s["ends_at"]) for s in slots]
+            assert starts[0] == local(11)  # 10:15 would overlap the block
+            assert starts[-1] == local(16, 30)
+            assert all(s > local(10) and e <= local(17) for s, e in zip(starts, ends))
+            assert all(e - s == datetime.timedelta(minutes=30) for s, e in zip(starts, ends))
+            assert all(not (s < local(11) and e > local(10, 30)) for s, e in zip(starts, ends))
+
+            # 45-minute mobile service also has 15-minute before/after buffers.
+            mobile = client.get(
+                f"/api/v1/availability?service_code=vip-mobile&start_date={today}&end_date={today}"
+            )
+            assert mobile.status_code == 200
+            mobile_starts = [
+                datetime.datetime.fromisoformat(s["starts_at"])
+                for s in mobile.json()["slots"]
+            ]
+            assert mobile_starts and mobile_starts[0] == local(11, 15)
+            assert mobile_starts[-1] == local(16)
+
+            # After clinic closure there must be no same-day choices.
+            monkeypatch.setattr(scheduling, "_utc_now", lambda: local(17))
+            response = client.get(
+                f"/api/v1/availability?service_code=urgent-care&start_date={today}&end_date={today}"
+            )
+            assert response.status_code == 200
+            assert response.json()["slots"] == []
+
+    def test_future_working_hours_do_not_leak_into_today(
+        self, seeded_db, test_app_setup, monkeypatch
+    ):
+        from app.services import scheduling
+        from app.models.working_hours import WorkingHours
+
+        today = datetime.date(2026, 12, 7)
+        next_monday = today + datetime.timedelta(days=7)
+        now = datetime.datetime.combine(today, datetime.time(8), tzinfo=CLINIC_TZ)
+        monkeypatch.setattr(scheduling, "_utc_now", lambda: now.astimezone(datetime.timezone.utc))
+        monday = seeded_db.query(WorkingHours).filter(
+            WorkingHours.weekday == 0, WorkingHours.is_active == True
+        ).first()
+        monday.effective_until = today
+        seeded_db.add(WorkingHours(
+            weekday=0, start_time=datetime.time(8), end_time=datetime.time(18),
+            is_active=True, effective_from=next_monday,
+        ))
+        seeded_db.commit()
+
+        with _client(test_app_setup) as client:
+            response = client.get(
+                f"/api/v1/availability?service_code=urgent-care&start_date={today}&end_date={next_monday}"
+            )
+            assert response.status_code == 200
+            starts = [
+                datetime.datetime.fromisoformat(s["starts_at"]).astimezone(CLINIC_TZ)
+                for s in response.json()["slots"]
+            ]
+            first = [s.time() for s in starts if s.date() == today]
+            later = [s.time() for s in starts if s.date() == next_monday]
+            assert first[0] == datetime.time(9) and first[-1] == datetime.time(16, 30)
+            assert later[0] == datetime.time(8) and later[-1] == datetime.time(17, 30)
+            assert len(starts) == len(set(starts))
+            assert not any(s.weekday() in (5, 6) for s in starts)
