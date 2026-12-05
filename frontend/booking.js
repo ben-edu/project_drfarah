@@ -104,7 +104,20 @@
     }).format(d);
   }
 
-  function isoDate(d) {
+  // Availability uses clinic calendar dates, not the visitor's calendar or UTC.
+  function clinicDate(d) {
+    var parts = new Intl.DateTimeFormat('en-US', {
+      year: 'numeric', month: '2-digit', day: '2-digit', timeZone: CLINIC_TZ
+    }).formatToParts(d);
+    var values = {};
+    parts.forEach(function (part) { values[part.type] = part.value; });
+    return values.year + '-' + values.month + '-' + values.day;
+  }
+
+  function addCalendarDays(iso, days) {
+    // Use UTC only as a date-only arithmetic container, avoiding DST shifts.
+    var d = new Date(iso + 'T00:00:00Z');
+    d.setUTCDate(d.getUTCDate() + days);
     return d.toISOString().slice(0, 10);
   }
 
@@ -171,42 +184,70 @@
   var slotsArea = document.getElementById('slotsArea');
   var slotsError = document.getElementById('slotsError');
   var toStep3 = document.getElementById('toStep3');
+  var sameDayNotice = document.getElementById('sameDayNotice');
+  var slotRefreshNotice = document.getElementById('slotRefreshNotice');
+  var slotsErrorText = document.getElementById('slotsErrorText');
+  var availabilityRequestId = 0;
 
-  function loadAvailability() {
+  function loadAvailability(message) {
+    var requestId = ++availabilityRequestId;
+    var serviceCode = state.serviceCode;
+    var today = clinicDate(new Date());
+    var end = addCalendarDays(today, 13);
+    sameDayNotice.hidden = true;
+    slotRefreshNotice.textContent = message || '';
+    slotRefreshNotice.hidden = !message;
     slotsArea.innerHTML = '<p class="booking-loading">Loading available times…</p>';
     slotsError.style.display = 'none';
     toStep3.disabled = true;
     state.slotStart = null;
+    state.slotLabel = null;
 
-    var start = new Date();
-    start.setDate(start.getDate() + 1);
-    var end = new Date();
-    end.setDate(end.getDate() + 14);
+    var url = API_BASE + '/availability?service_code=' + encodeURIComponent(serviceCode) +
+      '&start_date=' + today + '&end_date=' + end;
 
-    var url = API_BASE + '/availability?service_code=' + encodeURIComponent(state.serviceCode) +
-      '&start_date=' + isoDate(start) + '&end_date=' + isoDate(end);
+    function isCurrentRequest() {
+      return requestId === availabilityRequestId && state.serviceCode === serviceCode && state.step === 2;
+    }
 
     fetch(url, { headers: { 'Accept': 'application/json' } })
       .then(function (r) { if (!r.ok) throw new Error('availability ' + r.status); return r.json(); })
       .then(function (data) {
-        var slots = (data && data.slots) || [];
-        if (!slots.length) throw new Error('no slots');
-        renderSlots(slots);
+        if (!isCurrentRequest()) return;
+        // The API is authoritative. Drop any returned slot that has elapsed
+        // while the request was in flight; creation still rechecks availability.
+        var now = Date.now();
+        var slots = ((data && data.slots) || []).filter(function (slot) {
+          return new Date(slot.starts_at).getTime() > now;
+        });
+        if (!slots.length) {
+          slotsArea.innerHTML = '';
+          slotsErrorText.textContent = 'No online appointment times are available in the next two weeks.';
+          slotsError.style.display = 'block';
+          return;
+        }
+        var currentClinicDate = clinicDate(new Date(now));
+        sameDayNotice.hidden = slots.some(function (slot) {
+          return clinicDate(new Date(slot.starts_at)) === currentClinicDate;
+        });
+        renderSlots(slots, currentClinicDate);
       })
       .catch(function () {
+        if (!isCurrentRequest()) return;
         slotsArea.innerHTML = '';
+        slotsErrorText.textContent = 'We could not load appointment times right now.';
         slotsError.style.display = 'block';
       });
   }
 
-  function renderSlots(slots) {
+  function renderSlots(slots, today) {
     slotsArea.innerHTML = '';
     var groups = {};
     var order = [];
 
     slots.forEach(function (s) {
       var d = new Date(s.starts_at);
-      var key = fmtDay(d);
+      var key = (clinicDate(d) === today ? 'Today — ' : '') + fmtDay(d);
       if (!groups[key]) { groups[key] = []; order.push(key); }
       groups[key].push({ iso: s.starts_at, date: d });
     });
@@ -226,6 +267,10 @@
         btn.className = 'slot';
         btn.textContent = fmtTime(item.date);
         btn.addEventListener('click', function () {
+          if (new Date(item.iso).getTime() <= Date.now()) {
+            loadAvailability('That time has passed. Please choose another available time.');
+            return;
+          }
           slotsArea.querySelectorAll('.slot').forEach(function (b) { b.classList.remove('is-selected'); });
           btn.classList.add('is-selected');
           state.slotStart = item.iso;
@@ -293,7 +338,15 @@
       .then(function (r) {
         if (r.status === 201) return r.json();
         if (r.status === 409) { var e409 = new Error('taken'); e409.code = 409; throw e409; }
-        if (r.status === 422) { var e422 = new Error('invalid'); e422.code = 422; throw e422; }
+        if (r.status === 422) {
+          return r.json().catch(function () { return {}; }).then(function (body) {
+            var e422 = new Error('invalid');
+            e422.code = 422;
+            e422.slotUnavailable = body && (body.detail === 'Slot is in the past' ||
+              body.detail === 'Slot is outside working hours');
+            throw e422;
+          });
+        }
         throw new Error('http ' + r.status);
       })
       .then(function (data) {
@@ -308,11 +361,9 @@
       .catch(function (err) {
         confirmBtn.disabled = false;
         confirmBtn.textContent = 'Confirm appointment';
-        if (err.code === 409) {
-          submitError.textContent = 'That time was just taken. Please choose another available time.';
-          submitError.style.display = 'block';
+        if (err.code === 409 || (err.code === 422 && err.slotUnavailable)) {
           show(2);
-          loadAvailability();
+          loadAvailability('That time is no longer available. Please choose another available time.');
         } else if (err.code === 422) {
           submitError.textContent = 'Some details need checking. Please review your information and try again.';
           submitError.style.display = 'block';
@@ -328,7 +379,11 @@
     var back = e.target.closest('[data-back]');
     if (next) {
       if (state.step === 1 && state.serviceCode) { show(2); loadAvailability(); }
-      else if (state.step === 2 && state.slotStart) { show(3); }
+      else if (state.step === 2 && state.slotStart) {
+        if (new Date(state.slotStart).getTime() <= Date.now()) {
+          loadAvailability('That time has passed. Please choose another available time.');
+        } else { show(3); }
+      }
       else if (state.step === 3) { if (validateDetails()) { buildRecap(); show(4); } }
     }
     if (back) { show(Math.max(1, state.step - 1)); }
