@@ -244,7 +244,7 @@ class TestFreshDatabase:
         db_url = os.environ["DATABASE_URL"]
         for table in ("bookings", "services", "working_hours",
                       "blocked_periods", "appointments", "patient_registrations",
-                      "appointment_attributions", "alembic_version"):
+                      "appointment_attributions", "telegram_admin_outbox", "alembic_version"):
             assert _table_exists(db_url, table), f"Table '{table}' is missing"
 
     def test_seed_services_exist(self, pg_db):
@@ -279,14 +279,14 @@ class TestFreshDatabase:
         db_url = os.environ["DATABASE_URL"]
         rev = _get_revision(db_url)
         assert rev is not None, "alembic_version should contain a revision"
-        assert rev == "0004", f"Expected head 0004, got {rev}"
+        assert rev == "0005", f"Expected head 0005, got {rev}"
 
     def test_second_bootstrap_is_idempotent(self, pg_db):
         _run_bootstrap()
         _run_bootstrap()
 
         db_url = os.environ["DATABASE_URL"]
-        assert _get_revision(db_url) == "0004"
+        assert _get_revision(db_url) == "0005"
 
 
 class TestLegacyDatabase:
@@ -305,10 +305,10 @@ class TestLegacyDatabase:
 
         _run_bootstrap()
 
-        assert _get_revision(db_url) == "0004"
+        assert _get_revision(db_url) == "0005"
         assert _table_exists(db_url, "bookings")
         for table in ("services", "working_hours", "blocked_periods",
-                      "appointments", "patient_registrations", "appointment_attributions"):
+                      "appointments", "patient_registrations", "appointment_attributions", "telegram_admin_outbox"):
             assert _table_exists(db_url, table), f"'{table}' missing"
 
     def test_legacy_rows_preserved(self, pg_db):
@@ -360,7 +360,7 @@ class TestLegacyDatabase:
         _insert_legacy_bookings(db_url, count=1)
         _run_bootstrap()
         _run_bootstrap()
-        assert _get_revision(db_url) == "0004"
+        assert _get_revision(db_url) == "0005"
 
 
 class TestEmptyAlembicVersion:
@@ -380,7 +380,7 @@ class TestEmptyAlembicVersion:
 
         _run_bootstrap()
 
-        assert _get_revision(db_url) == "0004"
+        assert _get_revision(db_url) == "0005"
         assert _count_rows(db_url, "bookings") == 1
 
 
@@ -449,7 +449,7 @@ class TestAlreadyManaged:
 
         _run_bootstrap()
 
-        assert _get_revision(db_url) == "0004"
+        assert _get_revision(db_url) == "0005"
         assert _table_exists(db_url, "services")
         assert _table_exists(db_url, "working_hours")
         assert _table_exists(db_url, "appointment_attributions")
@@ -473,10 +473,10 @@ class TestAlreadyManaged:
         command.stamp(cfg, "0001")
         command.upgrade(cfg, "head")
 
-        assert _get_revision(db_url) == "0004"
+        assert _get_revision(db_url) == "0005"
 
         _run_bootstrap()
-        assert _get_revision(db_url) == "0004"
+        assert _get_revision(db_url) == "0005"
         assert _count_rows(db_url, "bookings") == 1
 
 

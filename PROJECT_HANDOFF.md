@@ -10,6 +10,14 @@
 
 ---
 
+## 0Y. 2026-12-05 — Same-day booking production green; Telegram Admin notifications implementation
+
+**BOOKING #147 RELEASE VERIFIED:** Owner confirmed staging and main build green; GitHub exact SHA `f22a3597c8fca4cdb1264d37d5123c801a39b6ff` Jenkins main/5 SUCCESS. Both permanent branches were identical at this release before starting #148. Same-day booking fix is released. No new clinical intake/lead-time rule was introduced; owner acceptance is of the implemented availability workflow. Branch cleanup audit in Issue #141: 7 contained, 5 unique requiring archive; no branch/tag deletion performed by connector, operator script pending readback. PR #144 code remains unmerged; preserve it.
+
+**TELEGRAM #148:** Direct-dev implementation (no feature branch): opt-in durable PostgreSQL/SQLite outbox revision 0005, enqueue in same transaction as committed non-CI public booking, separate worker with conditional lease, bounded retries and 429 handling, generic static message + authenticated environment-specific Admin link, private numeric channel validation, disabled by default, optional independent namespace-specific K8s secrets. Existing booking and email flow not dependent on external network response; no patient details or appointment identifiers sent; exact-once external delivery not guaranteed on ambiguous response. Clinic privacy approval/membership required; notification timing may be sensitive. Added API tests and updated migration bootstrap revision checks. No token, channel, secret, test message or real appointment created. Exact dev CI/staging and operator setup remain pending. Runbook `docs/TELEGRAM_ADMIN_NOTIFICATIONS_RUNBOOK.md`. Next: CI, private staging channel + bot, optional secret, synthetic check/test and E2E, owner acceptance, main promotion + production smoke.
+
+---
+
 ## 0X. 2026-12-05 — Owner-approved direct-dev strategy; same-day booking PR #149 CI green, integration prepared
 
 **NEW AUTHORITATIVE EXECUTION POLICY (supersedes earlier feature→dev→main instructions):** The owner reports each Jenkins build typically takes 20–30 minutes and explicitly requests routine development and testing directly on `dev`, then promotion of the validated integrated snapshot to `main`. Target two full builds (dev/staging and main/production), not a routine third feature build. Batch code/tests/docs into one coherent commit/ref update; retain exact-head CI, staging/clinic acceptance, main ancestry, complete diff, and production smoke. No force pushes, skipping required checks, or premature production promotion. Where allowed by actual repository rules, use non-forced fast-forward of the exact approved dev SHA to main to avoid redundant promotion-PR builds; otherwise honor required PR checks. Separate feature branches are exceptions only. See `docs/GIT_RELEASE_STRATEGY.md` §3 and `docs/DECISIONS.md`. Jenkins configuration was not changed; existing PR builds or retries can still add cycles.

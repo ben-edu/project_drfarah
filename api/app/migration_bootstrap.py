@@ -87,10 +87,11 @@ REVISION_SENTINEL_TABLES = {
     "0002": "services",
     "0003": "patient_registrations",
     "0004": "appointment_attributions",
+    "0005": "telegram_admin_outbox",
 }
 
 # Ordered list of known revisions, oldest first. Used to compare positions.
-REVISION_ORDER = ["0001", "0002", "0003", "0004"]
+REVISION_ORDER = ["0001", "0002", "0003", "0004", "0005"]
 
 
 def _get_alembic_config() -> Config:

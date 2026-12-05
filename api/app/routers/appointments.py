@@ -26,7 +26,7 @@ from app.schemas.availability import (
     SlotOut,
 )
 from app.schemas.service import ServiceListResponse, ServiceOut
-from app.services import scheduling
+from app.services import scheduling, telegram_notifications
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["appointments"])
@@ -223,6 +223,10 @@ def create_appointment(
                 )
             )
 
+        # Queue atomically with the appointment, with no external network I/O.
+        # Reserved CI smoke requests never alert clinic staff.
+        if effective_source != "ci":
+            telegram_notifications.enqueue(db, appointment.id, settings)
         db.commit()
         db.refresh(appointment)
     except Exception as exc:

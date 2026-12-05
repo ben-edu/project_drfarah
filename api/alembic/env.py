@@ -24,6 +24,7 @@ import app.models.blocked_period  # noqa: E402,F401
 import app.models.appointment  # noqa: E402,F401
 import app.models.appointment_attribution  # noqa: E402,F401
 import app.models.patient_registration  # noqa: E402,F401
+import app.models.telegram_outbox  # noqa: E402,F401
 
 config = context.config
 

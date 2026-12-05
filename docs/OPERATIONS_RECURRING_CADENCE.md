@@ -110,3 +110,7 @@ Direct Google Ads `recommendation_keywords` retrieved the full 20 proposed Exact
 ## 2026-12-05 R12 release cadence revision
 
 Routine development/tests now directly on dev; target one integrated dev/staging and one main/production full build. Batch related changes, require exact-head green/staging acceptance and full release diff/ancestry; promote exact tested SHA when rules permit, preserve all mandatory checks and production smoke. See `docs/GIT_RELEASE_STRATEGY.md` §3. Historical feature-first instructions above are not the current default. Jenkins scheduling/discovery settings unchanged.
+
+## 2026-12-05 R07 Telegram notification implementation checkpoint
+
+Same-day booking main/5 SUCCESS on `f22a3597...` after owner staging acceptance. Telegram code on dev, disabled by default; R07 after activation: inspect aggregate pending/sent/failed, investigate failures promptly, verify private authorized channel and synthetic test after configuration or deploy, retain secure dashboard and email as fallback. No patient details in Telegram, no guarantees of exactly-once external delivery. See `docs/TELEGRAM_ADMIN_NOTIFICATIONS_RUNBOOK.md`.

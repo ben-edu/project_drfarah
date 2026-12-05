@@ -9,7 +9,7 @@ For local development, create a .env file (git-ignored) or set env vars.
 from functools import lru_cache
 from typing import Optional
 
-from pydantic import Field
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -78,6 +78,11 @@ class Settings(BaseSettings):
         """Return unique clinic recipients from the comma-separated setting."""
         recipients = (address.strip() for address in self.SMTP_TO.split(","))
         return list(dict.fromkeys(address for address in recipients if address))
+
+    # --- Staff-only Telegram booking notifications (opt-in) ---
+    TELEGRAM_ADMIN_ENABLED: bool = Field(default=False)
+    TELEGRAM_ADMIN_BOT_TOKEN: SecretStr = Field(default=SecretStr(""))
+    TELEGRAM_ADMIN_CHAT_ID: SecretStr = Field(default=SecretStr(""))
 
     # --- Keycloak / OIDC ---
     # Non-secret values; safe in ConfigMap.

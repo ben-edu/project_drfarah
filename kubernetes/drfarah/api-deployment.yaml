@@ -51,6 +51,9 @@ spec:
                 name: drfarah-api-config
             - secretRef:
                 name: drfarah-api-secret
+            - secretRef:
+                name: drfarah-telegram-admin
+                optional: true
           volumeMounts:
             - name: google-data-manager-credentials
               mountPath: /var/run/secrets/google-data-manager

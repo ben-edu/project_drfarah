@@ -5,6 +5,7 @@ Phase 1: website + booking foundation. No clinical AI.
 
 import logging
 from contextlib import asynccontextmanager
+from threading import Event, Thread
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -12,6 +13,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import get_settings
 from app.core.database import Base, _get_engine
 from app.routers import admin, appointments, booking, health, patient_registration
+from app.services import telegram_notifications
 
 settings = get_settings()
 
@@ -34,7 +36,22 @@ logging.getLogger("uvicorn.access").addFilter(
 async def lifespan(app: FastAPI):
     """Create database tables on startup (safe — no data loss)."""
     Base.metadata.create_all(bind=_get_engine())
-    yield
+    stop = Event()
+    worker = None
+    if telegram_notifications.enabled(settings):
+        worker = Thread(
+            target=telegram_notifications.run_worker,
+            args=(settings, stop), name="telegram-outbox", daemon=True,
+        )
+        worker.start()
+    elif settings.TELEGRAM_ADMIN_ENABLED:
+        logging.getLogger(__name__).warning("Telegram admin notifications are enabled but configuration is invalid")
+    try:
+        yield
+    finally:
+        if worker is not None:
+            stop.set()
+            worker.join(timeout=20)
 
 
 def create_app() -> FastAPI:

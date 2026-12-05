@@ -38,11 +38,13 @@ def db_session(tmp_path):
     import app.models.appointment  # noqa: F401
     import app.models.appointment_attribution  # noqa: F401
     import app.models.patient_registration  # noqa: F401
+    import app.models.telegram_outbox  # noqa: F401
 
     saved = {}
     for k in (
         "DATABASE_URL", "ENVIRONMENT", "SMTP_HOST", "SMTP_TEST_MODE",
-        "CLEANUP_TOKEN",
+        "CLEANUP_TOKEN", "TELEGRAM_ADMIN_ENABLED", "TELEGRAM_ADMIN_BOT_TOKEN",
+        "TELEGRAM_ADMIN_CHAT_ID",
     ):
         saved[k] = os.environ.get(k)
 
@@ -52,6 +54,9 @@ def db_session(tmp_path):
     os.environ["SMTP_HOST"] = ""
     os.environ["SMTP_TEST_MODE"] = "true"
     os.environ["CLEANUP_TOKEN"] = "test-cleanup-token"
+    os.environ["TELEGRAM_ADMIN_ENABLED"] = "false"
+    os.environ["TELEGRAM_ADMIN_BOT_TOKEN"] = ""
+    os.environ["TELEGRAM_ADMIN_CHAT_ID"] = ""
 
     get_settings.cache_clear()
     reset_engine()
