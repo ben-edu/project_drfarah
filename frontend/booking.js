@@ -194,9 +194,12 @@
     var serviceCode = state.serviceCode;
     var today = clinicDate(new Date());
     var end = addCalendarDays(today, 13);
-    sameDayNotice.hidden = true;
-    slotRefreshNotice.textContent = message || '';
-    slotRefreshNotice.hidden = !message;
+    // Older cached booking pages may not yet include the new notice elements.
+    if (sameDayNotice) sameDayNotice.hidden = true;
+    if (slotRefreshNotice) {
+      slotRefreshNotice.textContent = message || '';
+      slotRefreshNotice.hidden = !message;
+    }
     slotsArea.innerHTML = '<p class="booking-loading">Loading available times…</p>';
     slotsError.style.display = 'none';
     toStep3.disabled = true;
@@ -222,12 +225,12 @@
         });
         if (!slots.length) {
           slotsArea.innerHTML = '';
-          slotsErrorText.textContent = 'No online appointment times are available in the next two weeks.';
+          if (slotsErrorText) slotsErrorText.textContent = 'No online appointment times are available in the next two weeks.';
           slotsError.style.display = 'block';
           return;
         }
         var currentClinicDate = clinicDate(new Date(now));
-        sameDayNotice.hidden = slots.some(function (slot) {
+        if (sameDayNotice) sameDayNotice.hidden = slots.some(function (slot) {
           return clinicDate(new Date(slot.starts_at)) === currentClinicDate;
         });
         renderSlots(slots, currentClinicDate);
@@ -235,7 +238,7 @@
       .catch(function () {
         if (!isCurrentRequest()) return;
         slotsArea.innerHTML = '';
-        slotsErrorText.textContent = 'We could not load appointment times right now.';
+        if (slotsErrorText) slotsErrorText.textContent = 'We could not load appointment times right now.';
         slotsError.style.display = 'block';
       });
   }
