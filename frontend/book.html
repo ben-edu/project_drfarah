@@ -35,9 +35,11 @@
 </div>
 
 <div class="wizard-panel" data-panel="2">
-<h2>Pick a time</h2><p class="step-intro">Real availability for the next two weeks. All times are Pacific (America/Los_Angeles).</p>
+<h2>Pick a time</h2><p class="step-intro">Available appointment times starting today, for the next two weeks. All times are Pacific (America/Los_Angeles).</p>
+<p id="sameDayNotice" role="status" hidden>No online appointments remain today. If you need urgent care, please call <a href="tel:+13104670101">310·467·0101</a> to check availability.</p>
+<p id="slotRefreshNotice" role="status" hidden></p>
 <div id="slotsArea"><p class="booking-loading" id="slotsLoading">Loading available times…</p></div>
-<div class="form__msg is-err" id="slotsError">No available times were found in the next two weeks. Please call 310·467·0101 and we'll help with scheduling.</div>
+<div class="form__msg is-err" id="slotsError" role="alert"><span id="slotsErrorText">No online appointment times are available in the next two weeks.</span> Please call <a href="tel:+13104670101">310·467·0101</a> and we'll help with scheduling.</div>
 <div class="wizard-nav"><button type="button" class="btn btn--outline btn--lg" data-back>Back</button><button type="button" class="btn btn--gold btn--lg" data-next disabled id="toStep3">Continue</button></div>
 </div>
 
@@ -75,5 +77,5 @@
 <aside class="emergency" role="note"><div class="wrap emergency__inner"><svg class="emergency__icon" width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3v18M3 12h18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><p><strong>In an emergency, call 911.</strong> This booking is for outpatient urgent and private care, not emergency-room services.</p></div></aside>
 </main>
 <footer class="site-footer"><div class="wrap site-footer__base" style="border-top:none"><p>© 2026 Dr. Farah VIP Urgent Care. All rights reserved.</p><p><a href="/" style="color:var(--muted)">Home</a> · <a href="/privacy" style="color:var(--muted)">Privacy</a> · <a href="/terms" style="color:var(--muted)">Terms</a></p></div></footer>
-<script src="app.js?v=20261108-mobile2" defer></script><script src="booking.js" defer></script>
+<script src="app.js?v=20261108-mobile2" defer></script><script src="booking.js?v=20261205-sameday1" defer></script>
 </body></html>
