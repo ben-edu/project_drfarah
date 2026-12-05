@@ -766,6 +766,11 @@ PY
           echo "JavaScript syntax passed."
 
           echo ""
+          echo "=== Same-day booking regression tests ==="
+          docker run --rm -v "$PWD":/app:ro -w /app node:20-slim node scripts/tests/test_same_day_booking.js
+          echo "Same-day booking regression tests passed."
+
+          echo ""
           echo "=== Temporary-domain indexing protection ==="
 
           grep -q \

@@ -10,6 +10,14 @@
 
 ---
 
+## 0X. 2026-12-05 — Owner-approved direct-dev strategy; same-day booking PR #149 CI green, integration prepared
+
+**NEW AUTHORITATIVE EXECUTION POLICY (supersedes earlier feature→dev→main instructions):** The owner reports each Jenkins build typically takes 20–30 minutes and explicitly requests routine development and testing directly on `dev`, then promotion of the validated integrated snapshot to `main`. Target two full builds (dev/staging and main/production), not a routine third feature build. Batch code/tests/docs into one coherent commit/ref update; retain exact-head CI, staging/clinic acceptance, main ancestry, complete diff, and production smoke. No force pushes, skipping required checks, or premature production promotion. Where allowed by actual repository rules, use non-forced fast-forward of the exact approved dev SHA to main to avoid redundant promotion-PR builds; otherwise honor required PR checks. Separate feature branches are exceptions only. See `docs/GIT_RELEASE_STRATEGY.md` §3 and `docs/DECISIONS.md`. Jenkins configuration was not changed; existing PR builds or retries can still add cycles.
+
+**BOOKING #147:** User supplied Jenkins SUCCESS; GitHub independently confirmed `continuous-integration/jenkins/pr-head=success` for PR #149 head `77b19f8a10be3fb31cad5c9f5aa173b1367d1ee8` (PR-149/1). The seven code/test files are being integrated unchanged into dev together with this policy/documentation update in one history-preserving commit (parents: prior dev `4598d66cb7cbc4557f2f7a368713e4a515f92923` and the tested feature SHA). No new feature branch or duplicate feature build requested. Integrated dev CI/staging and clinic intake/last-admission acceptance remain pending, then production promotion and smoke. No claim of production fix, live booking, or Ads change. Main last read `37794a7490ff338e1648fd788b0c38527fef838a`; final integration SHA recorded in Git/issue evidence after ref update. The existing dev→main draft PR #145 is legacy workflow; do not treat it as approved or merge before staging acceptance.
+
+---
+
 ## 0W. 2026-12-05 — Same-day booking fix implemented; PR #149 ready for CI, staging and clinical acceptance
 
 **OWNER REQUEST:** Begin Issue #147 now. No newer clinic response confirming additional minimum lead-time or admission policy supplied. Preserve existing configured services, working hours, buffers, and pending appointment confirmation semantics; don't promise walk-in availability or guaranteed immediate admission.

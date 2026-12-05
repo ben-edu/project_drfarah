@@ -161,3 +161,10 @@ Current email transport and production evidence are maintained in the live techn
 These are P0 conversion/operations prerequisites, not evidence of a feature already delivered.
 
 **DECISION OWNER:** Dr. Farah to validate true walk-in rules, urgent vs emergency scope, last appointment/admission, geographic area, real qualified calls/seen patient counts and approximate collected revenue. Clinical ad copy/sitelink/image approval remains hers. No marketing platform writes follow from drafting her progress update.
+
+
+## Owner-approved development and release strategy — 2026-12-05
+
+**DECISION:** Routine implementation and tests occur directly on `dev` rather than a new feature branch for each task. Owner reports 20–30 minutes per Jenkins build; target **two full build cycles**, integrated dev/staging then main/production, instead of three. Batch coherent code/test/docs changes in one commit/ref update where possible. After exact dev CI and staging/clinic acceptance, inspect full diff and main ancestry; where repository rules permit promote exact tested dev SHA non-forced to main (no redundant promotion-PR build), then verify main CI/deploy/smoke. Honor required PR/review/protection if applicable; no bypass, force push, or skipping tests. Risky/concurrent work may need an isolated feature branch. Existing successful feature PRs are integrated safely. Earlier mandatory feature-first strategy superseded. Authoritative details: `docs/GIT_RELEASE_STRATEGY.md` §3. Actual Jenkins trigger/protection settings were not changed; extra builds may still occur under existing configuration or when fixes are required.
+
+**CURRENT BOOKING EVIDENCE:** PR #149 exact SHA `77b19f8a10be3fb31cad5c9f5aa173b1367d1ee8` GitHub Jenkins SUCCESS. Integrated dev staging and production acceptance still pending; Issue #147 stays open.

@@ -430,3 +430,51 @@ class TestAppointmentCreate:
             ends = datetime.datetime.fromisoformat(body["ends_at"])
             diff = (ends - starts).total_seconds() / 60
             assert diff == 45  # vip-mobile is 45 min service
+
+
+class TestSameDayAppointment:
+    def test_select_and_book_today_then_reject_conflict_and_elapsed_slot(
+        self, seeded_db, test_app_setup, monkeypatch
+    ):
+        from types import SimpleNamespace
+        from app.routers import appointments as router
+        from app.services import scheduling
+
+        day = datetime.date(2026, 12, 7)
+        now = datetime.datetime(2026, 12, 7, 10, 0, tzinfo=CLINIC_TZ).astimezone(datetime.timezone.utc)
+
+        class FrozenDateTime(datetime.datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return now.astimezone(tz) if tz else now.replace(tzinfo=None)
+
+        # Freeze the clocks in these two modules only, not the global datetime
+        # module used by SQLAlchemy or Pydantic. No real email is sent.
+        monkeypatch.setattr(scheduling, "_utc_now", lambda: now)
+        monkeypatch.setattr(router, "datetime", SimpleNamespace(
+            datetime=FrozenDateTime, date=datetime.date,
+            timezone=datetime.timezone, timedelta=datetime.timedelta,
+        ))
+
+        url = f"/api/v1/availability?service_code=urgent-care&start_date={day}&end_date={day}"
+        with patch.object(router, "send_appointment_emails") as send:
+            with _client(test_app_setup) as client:
+                availability = client.get(url)
+                assert availability.status_code == 200
+                slots = availability.json()["slots"]
+                assert slots
+                first = slots[0]["starts_at"]
+                assert datetime.datetime.fromisoformat(first) > now
+                assert datetime.datetime.fromisoformat(first).astimezone(CLINIC_TZ).date() == day
+                payload = {**VALID_APPOINTMENT, "service_code": "urgent-care", "starts_at": first}
+                booked = client.post("/api/v1/appointments", json=payload)
+                assert booked.status_code == 201, booked.text
+                assert booked.json()["status"] == "pending"
+                assert client.post("/api/v1/appointments", json=payload).status_code == 409
+                remaining = client.get(url).json()["slots"]
+                assert first not in [slot["starts_at"] for slot in remaining]
+                past = {**payload, "starts_at": now.isoformat()}
+                rejected = client.post("/api/v1/appointments", json=past)
+                assert rejected.status_code == 422
+                assert rejected.json()["detail"] == "Slot is in the past"
+            assert send.call_count == 1

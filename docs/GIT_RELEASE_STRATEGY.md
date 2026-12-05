@@ -1,7 +1,7 @@
 # Git Branch and Release Strategy — Dr. Farah
 
 **Status:** APPROVED  
-**Approved:** 2026-10-29  
+**Approved:** 2026-10-29; **revised by owner 2026-12-05**  
 **Applies to:** `ben-edu/project_drfarah`
 
 ## 1. Objective
@@ -10,7 +10,7 @@ Prevent branch drift, silent omission of tested development work, and production
 
 The normal release path is:
 
-`feature/fix/docs branch -> dev -> main`
+`dev (direct development + integrated CI/staging) -> main (production CI/deploy/smoke)`
 
 `dev` is the integration/staging branch. `main` is production. A normal production release must promote a coherent, validated `dev` state rather than manually copying selected files from `dev` to a branch based on `main`.
 
@@ -24,18 +24,20 @@ Operationally, the intended invariant is:
 
 If `main` contains commits that are not in `dev`, the next action is reconciliation/back-merge, not a new production promotion.
 
-## 3. Standard development flow
+## 3. Standard development flow — owner revision 2026-12-05
 
-1. Create proposed work on a feature/fix/docs branch from the current `dev` state.
-2. Validate the exact branch SHA in CI.
-3. Merge validated work to `dev`.
-4. Allow `dev` staging CI/deployment to validate the integrated state.
-5. Before production promotion, compare `main` and `dev` and confirm `dev` contains all current `main` commits.
-6. Open the production promotion from `dev` to `main`.
-7. Merge only when the exact promotion SHA/diff and required checks are acceptable.
-8. Verify the resulting `main` production build/smoke evidence.
+The project owner explicitly replaces the former mandatory feature-branch-first workflow. Jenkins full builds typically take 20–30 minutes. The normal target is **two full build cycles per integrated release**, not three: one on `dev`, one on `main`.
 
-This makes the production release a promotion of the tested integration state, not an independently reconstructed subset.
+1. Inspect current dev/main heads, existing in-flight work, and the planned diff. Develop and add tests directly on `dev` by default; do not routinely create a new feature branch or a feature-to-dev PR. Run feasible local/credential-free checks first.
+2. Batch related code, tests and Handoff/Roadmap/Decisions updates into a coherent commit; prefer one non-forced, expected-head-checked ref update rather than many file-by-file pushes that trigger repeated Jenkins builds.
+3. Run Jenkins integrated CI and staging deployment on the exact `dev` commit. Verify staging behavior, existing safeguards, and any required owner/clinic acceptance. If a check fails, fix or safely revert on dev; never promote a failing or stale snapshot.
+4. Before release, inspect the complete main..dev diff, verify main is an ancestor of dev, and confirm the exact current dev SHA is the one that passed CI/staging. Do not silently include unrelated unvalidated work.
+5. Where repository rules and owner-approved access permit, promote the **exact tested dev commit** to main via a non-forced fast-forward with an expected-head check, avoiding a redundant full promotion-PR test of the same snapshot. If mandatory branch protection, review or required checks demand a PR, use the required PR workflow and do not bypass it. Existing draft promotion PRs are not authorization to release.
+6. Verify main Jenkins production deployment and smoke tests for the actual released commit. Record the released SHA and acceptance evidence. If production fails, stop and follow controlled rollback/recovery; never force-push.
+
+A separate feature branch remains an exception for risky/experimental or concurrent work that must be isolated, or when repository rules require it. Existing feature PRs with verified tests are integrated safely rather than recreated or discarded. The revision changes **where** routine testing occurs, not the tests, security gates, staging acceptance or production safeguards.
+
+Jenkins discovery/trigger settings and repository protection were not modified by the policy change. An already configured multibranch PR job can still run an extra build; avoid redundant moving promotion PRs where policy allows, and verify actual CI behavior before claiming exactly two jobs. A failed build, retry, or material change may necessarily require additional runs.
 
 ## 4. Production hotfix exception
 
@@ -89,7 +91,7 @@ If the dependency cannot be shown to be independent, promote the coherent integr
 Before opening or merging a normal production PR:
 
 - fetch/inspect current `dev` and `main` heads;
-- inspect exact Jenkins/GitHub status for the candidate SHA;
+- inspect exact Jenkins/GitHub status and staging acceptance for the candidate dev SHA; no routine feature-PR CI prerequisite;
 - compare `main...dev`;
 - confirm there are no production commits missing from `dev`;
 - inspect the complete production diff, not just the newest feature diff;
@@ -120,10 +122,10 @@ Historical production fixes caused `dev` and `main` to diverge. The traveler lan
 
 The approved corrective action is to create a controlled reconciliation merge whose parents include current `dev` and current `main`, preserve the valid `dev` integrated state, import the production Jenkins redirect-smoke correction, and then validate the reconciled state in CI.
 
-After that reconciliation, normal releases return to `feature/fix/docs -> dev -> main`; production-only hotfixes must be immediately back-merged.
+Historical 2026-10-29 rule: after reconciliation normal releases returned to `feature/fix/docs -> dev -> main`. **Superseded for routine work by the 2026-12-05 owner revision in §3:** direct dev development and dev/main CI; production-only hotfixes must still be immediately reconciled.
 ## 11. Branch retention, cleanup and Jenkins indexing (2026-11-08)
 
-Keep `dev` (default, integration/staging) and `main` (production) as permanent protected branches. Never force-update either ref and never squash away or rewrite release/merge history.
+Keep `dev` (default, integration/staging) and `main` (production) as permanent branches and maintain appropriate access controls. Actual protection/rulesets must be checked; the direct-dev policy does not authorize bypassing mandatory rules. Never force-update either ref and never squash away or rewrite release/merge history.
 
 A stale branch is safe to remove only if its exact, freshly fetched head commit is an ancestor of **both** current `dev` and `main`, its PR is not active and it is not needed as a release/diagnostic anchor. Before deleting, fetch/prune and check `git merge-base --is-ancestor origin/<candidate> origin/dev` and the equivalent against `origin/main`. Deleting only a fully merged branch ref does not erase the commits in the retained main/dev histories.
 

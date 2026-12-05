@@ -78,12 +78,11 @@ def generate_availability(
         .all()
     )
 
-    # Group by weekday.
-    wh_by_weekday: dict[int, list[tuple[datetime.time, datetime.time]]] = {}
+    # Retain effective dates: a schedule that starts next week must not
+    # appear on today's date merely because it overlaps the requested range.
+    wh_by_weekday: dict[int, list[WorkingHours]] = {}
     for wh in working_hours_records:
-        wh_by_weekday.setdefault(wh.weekday, []).append(
-            (wh.start_time, wh.end_time)
-        )
+        wh_by_weekday.setdefault(wh.weekday, []).append(wh)
 
     # Load blocked periods overlapping the date range.
     range_start_utc = _to_utc(
@@ -118,7 +117,14 @@ def generate_availability(
 
     while current_date <= end_date:
         py_weekday = current_date.weekday()  # 0=Monday..6=Sunday
-        day_intervals = wh_by_weekday.get(py_weekday, [])
+        day_intervals = sorted(
+            {
+                (wh.start_time, wh.end_time)
+                for wh in wh_by_weekday.get(py_weekday, [])
+                if wh.effective_from <= current_date
+                and (wh.effective_until is None or wh.effective_until >= current_date)
+            }
+        )
 
         for wh_start_time, wh_end_time in day_intervals:
             # Build the working-hour interval for this day in clinic time.
@@ -180,7 +186,10 @@ def generate_availability(
 
         current_date += datetime.timedelta(days=1)
 
-    return slots
+    # Overlapping active intervals may yield the same slot; expose one
+    # chronologically ordered choice, not duplicate booking buttons.
+    unique = {slot["starts_at"]: slot for slot in slots}
+    return sorted(unique.values(), key=lambda slot: slot["starts_at"])
 
 
 def check_slot_conflict(
