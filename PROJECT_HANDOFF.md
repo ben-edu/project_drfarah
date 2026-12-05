@@ -2,11 +2,23 @@
 
 > **Live unified resume document.** Continue from this file + `ROADMAP.md`; live systems remain authoritative for their own state.
 
-**Last updated:** 2026-11-23  
+**Last updated:** 2026-12-05  
 **Repository:** `ben-edu/project_drfarah`  
 **Canonical branch:** `dev`  
 **Production branch:** `main`  
 **Canonical roadmap:** `ROADMAP.md`
+
+---
+
+## 0W. 2026-12-05 — Same-day booking fix implemented; PR #149 ready for CI, staging and clinical acceptance
+
+**OWNER REQUEST:** Begin Issue #147 now. No newer clinic response confirming additional minimum lead-time or admission policy supplied. Preserve existing configured services, working hours, buffers, and pending appointment confirmation semantics; don't promise walk-in availability or guaranteed immediate admission.
+
+**CODE (feature branch `fix/same-day-booking-147-20261205`, PR #149 → dev; exact head `77b19f8a10be3fb31cad5c9f5aa173b1367d1ee8`):** `frontend/booking.js` previously requested tomorrow onwards and serialized UTC/browser calendar dates. Now compute clinic-local today in America/Los_Angeles, request 14 inclusive calendar dates, label current-day slots Today, provide explicit phone fallback if none today, distinguish no slots from API failure, drop elapsed slots, refresh after conflict or expired/invalid working-hour slot, and ignore stale availability responses. `frontend/book.html` includes notices, accurate wording and versioned script. `api/app/services/scheduling.py` now applies effective working-hour dates per clinic calendar day, with sorted/deduped slots; no new business hours, lead-time rule, capacity limit, or POST validation relaxation. The server still rejects past, outside-hours, blocked, and conflicting requests. No real appointment or Google Ads action performed.
+
+**TEST EVIDENCE:** Executed actual feature booking JS and committed regression harness `scripts/tests/test_same_day_booking.js` in a credential-free JS evaluator: **7 scenarios PASS** (UTC rollover, spring/fall DST, today + elapsed slots + 409 recovery, no today with future slots, API error, elapsed while waiting, stale-response rejection). Added same script to Jenkins frontend validation. Added **3 API tests** in `api/tests/test_availability.py` and `api/tests/test_appointments.py`: same-day future slots/blocks/buffers/closing, dated schedule/weekend, synthetic pending booking + 409 repeat and 422 past. **API tests and Jenkins exact-head CI not yet verified** at this checkpoint; GitHub PR #149 mergeable=true, draft, no reported checks yet.
+
+**RELEASE STATUS:** PR #149 OPEN/DRAFT, branch based on dev `bf2294da9f59dc2b371276cf14f61661010e7071`. Production main unchanged as last read `37794a7490ff338e1648fd788b0c38527fef838a`. No merge/deploy. Next verify actual Jenkins PR #149 exact head success; merge to dev after checks; staging synthetic test (same-day active clinic hours, no actual patient email; existing authorized CI smoke route), mobile/timezone and clinic intake policy/last admission verification; then controlled main release and production smoke. Saturday Dec 5 is not a suitable day to require nonempty live same-day slots under normal Mon–Fri hours. Issue #147 stays OPEN until production acceptance. Issue #148 Telegram remains separate. Update Handoff and Roadmap when gates pass.
 
 ---
 
