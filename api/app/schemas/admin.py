@@ -38,6 +38,7 @@ class AdminAppointmentListItem(BaseModel):
     phone: str
     reason_category: str
     status: str
+    archived: bool = False
     source: str | None = None
     created_at: datetime
 
@@ -59,6 +60,7 @@ class AdminAppointmentDetail(BaseModel):
     phone: str
     reason_category: str
     status: str
+    archived: bool = False
     source: str | None = None
     created_at: datetime
     updated_at: datetime

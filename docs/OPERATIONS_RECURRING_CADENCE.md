@@ -114,3 +114,7 @@ Routine development/tests now directly on dev; target one integrated dev/staging
 ## 2026-12-05 R07 Telegram notification implementation checkpoint
 
 Same-day booking main/5 SUCCESS on `f22a3597...` after owner staging acceptance. Telegram code on dev, disabled by default; R07 after activation: inspect aggregate pending/sent/failed, investigate failures promptly, verify private authorized channel and synthetic test after configuration or deploy, retain secure dashboard and email as fallback. No patient details in Telegram, no guarantees of exactly-once external delivery. See `docs/TELEGRAM_ADMIN_NOTIFICATIONS_RUNBOOK.md`.
+
+## 2026-12-06 Admin/Telegram checkpoint
+
+Telegram staging E2E delivered and staging disabled before main promotion; production activation and smoke pending. Admin archive (#150) added on dev: verify role restrictions, cancellation before removal, archived filter, restore without extra notifications, retained data and no physical purge. R07 after deploy; no real patient record deletion.

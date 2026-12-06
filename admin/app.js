@@ -46,6 +46,12 @@
   var $filterDateFrom = document.getElementById('filter-date-from');
   var $filterDateTo   = document.getElementById('filter-date-to');
   var $btnRefresh     = document.getElementById('btn-refresh');
+  var $filterArchive = document.getElementById('filter-archive');
+  var $archiveRow = document.getElementById('archive-actions');
+  var $archiveHint = document.getElementById('archive-hint');
+  var $btnArchive = document.getElementById('btn-archive');
+  var $btnRestore = document.getElementById('btn-restore');
+  var canArchive = false;
 
   /* ── DOM refs — patient registrations ── */
   var $regSection   = document.getElementById('registrations-section');
@@ -66,7 +72,9 @@
     offset: 0,
     limit: 25,
     total: 0,
-    currentId: null
+    currentId: null,
+    detail: null,
+    mutating: false
   };
 
   /* ── Helpers ── */
@@ -183,6 +191,8 @@
     hide($loading);
 
     var roles = data.roles || [];
+    canArchive = roles.indexOf('clinic-admin') !== -1;
+    if (canArchive) show($filterArchive); else hide($filterArchive);
     var rolesHtml = '';
     if (Array.isArray(roles) && roles.length > 0) {
       rolesHtml = '<div class="roles">' +
@@ -234,7 +244,7 @@
     hide($aptEmpty);
     hide($aptTableWrap);
     hide($aptPager);
-    hide($aptDetail);
+    closeDetail();
     show($aptLoading);
 
     var params = [
@@ -242,6 +252,7 @@
       'offset=' + aptState.offset
     ];
 
+    if (canArchive && $filterArchive.value === 'archived') params.push('archived=true');
     var statusVal = $filterStatus.value;
     if (statusVal) {
       params.push('status=' + encodeURIComponent(statusVal));
@@ -359,7 +370,10 @@
      ════════════════════════════════════════════════════════════════ */
 
   function showDetail(id) {
+    if (aptState.mutating) return;
     aptState.currentId = id;
+    aptState.detail = null;
+    hide($archiveRow);
     hide($aptError);
 
     // Show loading state in detail body
@@ -368,6 +382,7 @@
     hide($aptDetail.querySelector('.detail-status-row')); // hide status row until loaded
 
     apiFetch(API_BASE + '/admin/appointments/' + encodeURIComponent(id)).then(function (apt) {
+      if (String(aptState.currentId) !== String(id)) return;
       renderDetail(apt);
       // Scroll detail into view
       $aptDetail.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -377,6 +392,7 @@
   }
 
   function renderDetail(apt) {
+    aptState.detail = apt;
     var fields = [
       { label: 'Reference', value: apt.public_reference, full: false },
       { label: 'Status',     value: statusBadge(apt.status), raw: true, full: false },
@@ -409,12 +425,33 @@
 
     // Show the status row
     var statusRow = $aptDetail.querySelector('.detail-status-row');
-    if (statusRow) show(statusRow);
+    if (statusRow) {
+      if (apt.archived) hide(statusRow); else show(statusRow);
+    }
+    hide($archiveRow);
+    if (canArchive) {
+      show($archiveRow);
+      if (apt.archived) {
+        hide($btnArchive);
+        show($btnRestore);
+        $archiveHint.textContent = 'Archived. Restore to the normal list without changing its status.';
+      } else {
+        show($btnArchive);
+        hide($btnRestore);
+        var terminal = ['cancelled', 'completed', 'no_show'].indexOf(apt.status) !== -1;
+        $btnArchive.disabled = !terminal;
+        $archiveHint.textContent = terminal
+          ? 'Remove from the normal list without permanently deleting records.'
+          : 'Cancel an active appointment before removing it from the list.';
+      }
+    }
   }
 
   function closeDetail() {
     hide($aptDetail);
     aptState.currentId = null;
+    aptState.detail = null;
+    hide($archiveRow);
   }
 
   /* ════════════════════════════════════════════════════════════════
@@ -422,6 +459,7 @@
      ════════════════════════════════════════════════════════════════ */
 
   function updateStatus(id, newStatus) {
+    if (aptState.mutating) return;
     hide($aptError);
 
     var body = JSON.stringify({ status: newStatus });
@@ -430,8 +468,8 @@
       method: 'PATCH',
       body: body
     }).then(function (updated) {
-      // Refresh the detail view
-      renderDetail(updated);
+      // Refresh the detail view only if it is still the selected appointment.
+      if (String(aptState.currentId) === String(id)) renderDetail(updated);
       // Also refresh the row in the table
       var tr = $aptTbody.querySelector('tr[data-id="' + id + '"]');
       if (tr) {
@@ -458,6 +496,43 @@
     }
 
     updateStatus(id, newStatus);
+  });
+
+  function changeArchive(restore) {
+    var apt = aptState.detail;
+    if (!canArchive || aptState.mutating || !apt || String(apt.id) !== String(aptState.currentId)) return;
+    if (restore !== Boolean(apt.archived)) return;
+    if (!restore && ['cancelled', 'completed', 'no_show'].indexOf(apt.status) === -1) return;
+    var action = restore ? 'restore' : 'archive';
+    var question = restore
+      ? 'Restore this appointment to the normal list? Its status will not change.'
+      : 'Remove this appointment from the normal list? Its records are retained and it can be restored.';
+    if (!confirm(question)) return;
+    aptState.mutating = true;
+    $btnArchive.disabled = true;
+    $btnRestore.disabled = true;
+    $btnStatusUpd.disabled = true;
+    hide($aptError);
+    apiFetch(API_BASE + '/admin/appointments/' + encodeURIComponent(apt.id) + '/' + action, {
+      method: 'POST'
+    }).then(function () {
+      aptState.offset = 0;
+      loadAppointments();
+    }).catch(function (err) {
+      showAptError(err.message || 'Failed to change archive status.');
+    }).finally(function () {
+      aptState.mutating = false;
+      $btnRestore.disabled = false;
+      $btnStatusUpd.disabled = false;
+      if (aptState.detail) renderDetail(aptState.detail);
+    });
+  }
+
+  $btnArchive.addEventListener('click', function () { changeArchive(false); });
+  $btnRestore.addEventListener('click', function () { changeArchive(true); });
+  $filterArchive.addEventListener('change', function () {
+    aptState.offset = 0;
+    loadAppointments();
   });
 
   /* ── Event: detail close button ── */

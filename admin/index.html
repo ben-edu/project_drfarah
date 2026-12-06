@@ -53,6 +53,10 @@
             <option value="completed">Completed</option>
             <option value="no_show">No Show</option>
           </select>
+          <select id="filter-archive" class="hidden" aria-label="Appointment list">
+            <option value="active">Normal list</option>
+            <option value="archived">Archived</option>
+          </select>
           <input id="filter-q" type="text" placeholder="Search name, email, ref&hellip;">
           <input id="filter-date-from" type="date" placeholder="From">
           <input id="filter-date-to" type="date" placeholder="To">
@@ -110,6 +114,11 @@
             </select>
             <button id="btn-status-update" class="btn btn-primary btn-sm">Update Status</button>
           </div>
+          <div id="archive-actions" class="hidden" style="margin-top:1rem;">
+            <p id="archive-hint" style="color:var(--muted); margin-bottom:.5rem;"></p>
+            <button id="btn-archive" class="btn btn-ghost btn-sm">Remove from list (Archive)</button>
+            <button id="btn-restore" class="btn btn-primary btn-sm hidden">Restore appointment</button>
+          </div>
         </div>
       </section>
 
@@ -143,6 +152,6 @@
   <!-- Keycloak JS adapter — pinned version, UMD build -->
   <script src="https://cdn.jsdelivr.net/npm/keycloak-js@24.0.5/dist/keycloak.js"></script>
   <!-- Application logic -->
-  <script src="app.js"></script>
+  <script src="app.js?v=20261206-archive1"></script>
 </body>
 </html>

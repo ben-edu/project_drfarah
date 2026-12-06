@@ -657,3 +657,63 @@ class TestPatchAppointment:
         db.expire_all()
         updated = db.query(Appointment).filter(Appointment.id == appt.id).first()
         assert updated.status == "cancelled"
+
+
+
+class TestArchiveAppointments:
+    def test_archive_role_and_active_guard(self, admin_client):
+        db = admin_client._test_db
+        apt = _seed_appointment(db)
+        url = f"/api/v1/admin/appointments/{apt.id}/archive"
+        staff = _auth_headers(admin_client, roles=["clinic-staff"])
+        admin = _auth_headers(admin_client, roles=["clinic-admin", "clinic-staff"])
+        assert admin_client.post(url).status_code == 401
+        assert admin_client.post(url, headers=staff).status_code == 403
+        assert admin_client.post(url, headers=admin).status_code == 409
+        assert admin_client.get("/api/v1/admin/appointments?archived=true", headers=staff).status_code == 403
+        assert admin_client.post("/api/v1/admin/appointments/999999/archive", headers=admin).status_code == 404
+
+    @pytest.mark.parametrize("terminal", ["cancelled", "completed", "no_show"])
+    def test_archive_restore_preserves_record(self, admin_client, terminal, monkeypatch):
+        from app.models.appointment import Appointment, AppointmentArchive
+        from app.models.telegram_outbox import TelegramAdminOutbox
+        from unittest.mock import Mock
+
+        db = admin_client._test_db
+        apt = _seed_appointment(db, status=terminal)
+        key = apt.id
+        db.add(TelegramAdminOutbox(
+            appointment_id=key, status="sent", attempts=1,
+            created_at=datetime.datetime.now(datetime.timezone.utc),
+            next_attempt_at=datetime.datetime.now(datetime.timezone.utc),
+        ))
+        db.commit()
+        email = Mock()
+        monkeypatch.setattr("app.routers.admin.send_patient_status_notification", email)
+        admin = _auth_headers(admin_client, roles=["clinic-admin", "clinic-staff"])
+        staff = _auth_headers(admin_client, roles=["clinic-staff"])
+        root = f"/api/v1/admin/appointments/{key}"
+        for _ in range(2):
+            resp = admin_client.post(root + "/archive", headers=admin)
+            assert resp.status_code == 200 and resp.json()["archived"] is True
+        db.expire_all()
+        assert db.get(AppointmentArchive, key).archived_by == "test-user-123"
+        assert db.get(Appointment, key).status == terminal
+        assert db.get(TelegramAdminOutbox, key).status == "sent"
+        assert admin_client.get("/api/v1/admin/appointments", headers=admin).json()["total"] == 0
+        archived = admin_client.get("/api/v1/admin/appointments?archived=true", headers=admin).json()
+        assert archived["total"] == 1 and archived["items"][0]["archived"] is True
+        assert admin_client.get(root, headers=staff).status_code == 404
+        assert admin_client.get(root, headers=admin).json()["archived"] is True
+        assert admin_client.patch(root, headers=admin, json={"status": "confirmed"}).status_code == 409
+        assert admin_client.post(root + "/restore", headers=staff).status_code == 403
+        for _ in range(2):
+            resp = admin_client.post(root + "/restore", headers=admin)
+            assert resp.status_code == 200 and resp.json()["archived"] is False
+        db.expire_all()
+        assert db.get(AppointmentArchive, key) is None
+        assert db.get(Appointment, key).status == terminal
+        assert db.get(TelegramAdminOutbox, key).status == "sent"
+        assert admin_client.get("/api/v1/admin/appointments", headers=staff).json()["total"] == 1
+        assert admin_client.get("/api/v1/admin/appointments?archived=true", headers=admin).json()["total"] == 0
+        email.assert_not_called()

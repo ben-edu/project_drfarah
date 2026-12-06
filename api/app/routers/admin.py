@@ -4,6 +4,8 @@ GET  /api/v1/admin/me                          — return the authenticated user
 GET  /api/v1/admin/appointments                — list appointments (clinic-staff+)
 GET  /api/v1/admin/appointments/{appointment_id} — appointment detail (clinic-staff+)
 PATCH /api/v1/admin/appointments/{appointment_id} — update appointment status (clinic-staff+)
+POST /api/v1/admin/appointments/{appointment_id}/archive — remove from active list (clinic-admin)
+POST /api/v1/admin/appointments/{appointment_id}/restore — restore list visibility (clinic-admin)
 """
 
 import datetime
@@ -17,7 +19,7 @@ from sqlalchemy.orm import Session, joinedload
 from app.core.auth import get_current_user, require_realm_role
 from app.core.database import get_db
 from app.emails.appointment import send_patient_status_notification
-from app.models.appointment import Appointment
+from app.models.appointment import Appointment, AppointmentArchive
 from app.models.patient_registration import PatientRegistration
 from app.schemas.admin import (
     AdminAppointmentDetail,
@@ -38,7 +40,7 @@ router = APIRouter(tags=["admin"])
 # ---------------------------------------------------------------------------
 
 
-def _admin_appointment_list_item(appt: Appointment) -> dict:
+def _admin_appointment_list_item(appt: Appointment, archived: bool = False) -> dict:
     """Build a dict for AdminAppointmentListItem from an ORM object.
 
     The caller must ensure that appt.service is eagerly loaded (joinedload
@@ -55,12 +57,13 @@ def _admin_appointment_list_item(appt: Appointment) -> dict:
         "phone": appt.phone,
         "reason_category": appt.reason_category,
         "status": appt.status,
+        "archived": archived,
         "source": appt.source,
         "created_at": appt.created_at,
     }
 
 
-def _admin_appointment_detail(appt: Appointment) -> dict:
+def _admin_appointment_detail(appt: Appointment, archived: bool = False) -> dict:
     """Build a dict for AdminAppointmentDetail from an ORM object."""
     return {
         "id": appt.id,
@@ -75,6 +78,7 @@ def _admin_appointment_detail(appt: Appointment) -> dict:
         "phone": appt.phone,
         "reason_category": appt.reason_category,
         "status": appt.status,
+        "archived": archived,
         "source": appt.source,
         "created_at": appt.created_at,
         "updated_at": appt.updated_at,
@@ -160,6 +164,8 @@ def list_admin_appointments(
         default="starts_at.asc",
         description="Sort field and direction: starts_at.asc (default) or starts_at.desc",
     ),
+    archived: bool = Query(default=False, description="Archived appointments only (clinic-admin)"),
+    user: dict = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     """List appointments with filtering and pagination.
@@ -167,7 +173,14 @@ def list_admin_appointments(
     Requires clinic-staff (or clinic-admin, which inherits it).
     """
     # --- Build base query (eager-load service to avoid N+1) ---
-    query = db.query(Appointment).options(joinedload(Appointment.service))
+    if archived and "clinic-admin" not in user["roles"]:
+        raise HTTPException(status_code=403, detail="Requires clinic-admin role")
+    archive_exists = db.query(AppointmentArchive).filter(
+        AppointmentArchive.appointment_id == Appointment.id
+    ).exists()
+    query = db.query(Appointment).options(joinedload(Appointment.service)).filter(
+        archive_exists if archived else ~archive_exists
+    )
 
     # --- Status filter ---
     if status_filter is not None:
@@ -229,7 +242,7 @@ def list_admin_appointments(
     # --- Pagination ---
     appointments = query.offset(offset).limit(limit).all()
 
-    items = [_admin_appointment_list_item(a) for a in appointments]
+    items = [_admin_appointment_list_item(a, archived) for a in appointments]
     return {
         "items": items,
         "total": total,
@@ -245,6 +258,7 @@ def list_admin_appointments(
 )
 def get_admin_appointment(
     appointment_id: int,
+    user: dict = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     """Return full detail for a single appointment.
@@ -259,7 +273,10 @@ def get_admin_appointment(
     )
     if appt is None:
         raise HTTPException(status_code=404, detail="Appointment not found")
-    return _admin_appointment_detail(appt)
+    archived = db.get(AppointmentArchive, appointment_id) is not None
+    if archived and "clinic-admin" not in user["roles"]:
+        raise HTTPException(status_code=404, detail="Appointment not found")
+    return _admin_appointment_detail(appt, archived)
 
 
 @router.patch(
@@ -283,10 +300,13 @@ def patch_admin_appointment(
         db.query(Appointment)
         .options(joinedload(Appointment.service))
         .filter(Appointment.id == appointment_id)
+        .with_for_update(of=Appointment)
         .first()
     )
     if appt is None:
         raise HTTPException(status_code=404, detail="Appointment not found")
+    if db.get(AppointmentArchive, appointment_id) is not None:
+        raise HTTPException(status_code=409, detail="Restore the archived appointment before changing its status")
 
     previous_status = appt.status
     new_status = body.status.value
@@ -323,6 +343,50 @@ def patch_admin_appointment(
                 )
 
     return _admin_appointment_detail(appt)
+
+
+def _lock_appointment(db: Session, appointment_id: int) -> Appointment:
+    appt = db.query(Appointment).filter(
+        Appointment.id == appointment_id
+    ).with_for_update().first()
+    if appt is None:
+        raise HTTPException(status_code=404, detail="Appointment not found")
+    return appt
+
+
+@router.post("/admin/appointments/{appointment_id}/archive")
+def archive_admin_appointment(
+    appointment_id: int,
+    user: dict = Depends(require_realm_role("clinic-admin")),
+    db: Session = Depends(get_db),
+):
+    """Remove a terminal appointment from the normal list without deleting data."""
+    appt = _lock_appointment(db, appointment_id)
+    if appt.status not in {"cancelled", "completed", "no_show"}:
+        raise HTTPException(status_code=409, detail="Cancel an active appointment before archiving it")
+    if db.get(AppointmentArchive, appointment_id) is None:
+        if not user.get("sub"):
+            raise HTTPException(status_code=403, detail="Authenticated subject required")
+        db.add(AppointmentArchive(appointment_id=appointment_id, archived_by=user["sub"]))
+        db.commit()
+        logger.info("Admin appointment archived: id=%s", appointment_id)
+    return {"id": appointment_id, "archived": True}
+
+
+@router.post("/admin/appointments/{appointment_id}/restore")
+def restore_admin_appointment(
+    appointment_id: int,
+    user: dict = Depends(require_realm_role("clinic-admin")),
+    db: Session = Depends(get_db),
+):
+    """Restore visibility only; never reactivate a cancelled appointment."""
+    _lock_appointment(db, appointment_id)
+    archive = db.get(AppointmentArchive, appointment_id)
+    if archive is not None:
+        db.delete(archive)
+        db.commit()
+        logger.info("Admin appointment restored: id=%s", appointment_id)
+    return {"id": appointment_id, "archived": False}
 
 
 @router.get(

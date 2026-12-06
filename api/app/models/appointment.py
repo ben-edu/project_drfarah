@@ -58,3 +58,18 @@ class Appointment(Base):
     )
 
     service: Mapped["Service"] = relationship("Service")  # noqa: F821
+
+
+
+class AppointmentArchive(Base):
+    """Reversible administrative removal; not destruction of patient records."""
+
+    __tablename__ = "appointment_archives"
+
+    appointment_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("appointments.id", ondelete="CASCADE"), primary_key=True
+    )
+    archived_at: Mapped[datetime.datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    archived_by: Mapped[str] = mapped_column(String(255), nullable=False)

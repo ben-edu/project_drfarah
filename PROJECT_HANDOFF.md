@@ -10,6 +10,14 @@
 
 ---
 
+## 0Z. 2026-12-06 — Telegram staging accepted and promoted; admin appointment archive
+
+**TELEGRAM #148:** Owner confirmed synthetic CLI message and normal staging booking delivered in private channel; queue `enabled=true,pending=0,sent=1,failed=0`. Then disabled staging and restarted; readback `enabled=false,pending=0,sent=1,failed=0`. Owner chose sequential reuse of same bot/channel, not concurrent delivery. Exact dev SHA `5361764eb3000a6560a3b2d66e59a7aa9675b93c` Jenkins dev/2 SUCCESS, staging accepted; promoted non-forced to main on Dec 6 after ancestry/diff check. Production CI/deployment and separate production-only secret, clinic privacy approval, synthetic check/test still pending. No token or channel ID in repository. See Issue #148; code deployment is not live activation.
+
+**ADMIN #150:** Owner reported inability to delete test/cancelled appointments. Current SPA had only status update; API had no admin delete/archive. Implemented direct-dev reversible "Remove from list (Archive)" and "Restore appointment", Archived filter, clinic-admin server-side authorization; active appointments must be cancelled first using existing status/email flow. Terminal statuses cancelled/completed/no_show can be archived; no physical deletion, no clinical record, attribution, or Telegram history removed; no additional email on archive/restore. Migration 0006 adds separate appointment_archives table with actor and time for current archived state; restore removes marker, logs operation. Archived rows excluded from default list, staff cannot access archived detail/list, status changes blocked until restored. Scheduling unchanged; cancelled/no_show already free slot; completed record retained. Tests added for auth, terminal guard, archive/list/detail/restore/idempotence, preservation of appointment/outbox and no email. JS syntax checked; full CI/staging pending. Do not claim permanent deletion or approved retention/purge policy. Test booking from Telegram can be cancelled then archived after dev deployment. No real data mutated.
+
+---
+
 ## 0Y. 2026-12-05 — Same-day booking production green; Telegram Admin notifications implementation
 
 **BOOKING #147 RELEASE VERIFIED:** Owner confirmed staging and main build green; GitHub exact SHA `f22a3597c8fca4cdb1264d37d5123c801a39b6ff` Jenkins main/5 SUCCESS. Both permanent branches were identical at this release before starting #148. Same-day booking fix is released. No new clinical intake/lead-time rule was introduced; owner acceptance is of the implemented availability workflow. Branch cleanup audit in Issue #141: 7 contained, 5 unique requiring archive; no branch/tag deletion performed by connector, operator script pending readback. PR #144 code remains unmerged; preserve it.

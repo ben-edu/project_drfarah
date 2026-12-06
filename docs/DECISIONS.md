@@ -173,3 +173,8 @@ These are P0 conversion/operations prerequisites, not evidence of a feature alre
 ## Telegram Admin notification architecture and release checkpoint — 2026-12-05
 
 Owner requested Issue #148 execution after main green. Verified exact release SHA `f22a3597c8fca4cdb1264d37d5123c801a39b6ff`, main/5 SUCCESS, owner staging acceptance. Telegram is opt-in with private clinic-admin channel, independent staging/prod bot and secret, fixed generic notification plus authenticated Admin portal, no patient details, durable outbox and bounded retries. Booking request remains pending until clinic confirmation. No external send from transaction, no retroactive notification when disabled; ambiguous provider responses may duplicate a generic alert. Require clinic privacy/security approval, stage synthetic test and exact dev CI before production. Runbook `docs/TELEGRAM_ADMIN_NOTIFICATIONS_RUNBOOK.md`. No bot credential or live activation yet.
+
+
+## Appointment removal and Telegram cutover — 2026-12-06
+
+Owner accepted Telegram staging end-to-end (sent=1, failed=0), disabled staging (enabled=false, pending=0), chose same bot/channel for sequential production reuse. Exact green dev `5361764...` promoted to main; production activation/smoke pending. For admin appointment removal (#150), default to reversible archive, not physical destruction: clinic-admin only, terminal status required, preserve appointment and linked records, restore visibility without status change or email. Active appointment cancellation remains explicit. No permanent purge policy approved. CI/staging gates apply.
