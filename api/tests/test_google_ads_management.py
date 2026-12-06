@@ -1,0 +1,128 @@
+"""Mocked safety checks; no credentials and no live requests."""
+import json
+import httpx
+import pytest
+from app.services.google_ads_management import (
+    ROOT, URGENT, TRAVELER, LOCAL, WALK_IN, DAYS, BUDGETS, ManagementError,
+    Prepared, execute, mutate, parse_plan, prepare, check_guard,
+)
+
+SHA = "a" * 40
+
+
+def fixtures():
+    resource = ROOT + "/adGroupCriteria/" + WALK_IN + "~123"
+    data = {
+        "account": [{"customer": {"id": "6525103588", "currencyCode": "USD", "timeZone": "America/Los_Angeles"}}],
+        "campaigns": [{"campaign": {"id": c, "status": "ENABLED", "advertisingChannelType": "SEARCH", "biddingStrategyType": "MANUAL_CPC", "campaignBudget": ROOT + "/campaignBudgets/" + b}} for c, (b, _) in BUDGETS.items()],
+        "budgets": [{"campaignBudget": {"id": b, "amountMicros": str(amount), "explicitlyShared": False, "referenceCount": "1"}} for b, amount in BUDGETS.values()],
+        "schedules": [{"campaign": {"id": c}, "campaignCriterion": {"status": "ENABLED", "adSchedule": {"dayOfWeek": day, "startHour": 8, "endHour": 16, "startMinute": "THIRTY", "endMinute": "THIRTY"}}} for c in (URGENT, TRAVELER, LOCAL) for day in DAYS],
+        "keyword_inventory": [{"campaign": {"id": URGENT}, "adGroup": {"id": WALK_IN, "status": "ENABLED", "cpcBidMicros": "4000000"}, "adGroupCriterion": {"criterionId": "123", "resourceName": resource, "status": "PAUSED", "negative": False, "keyword": {"text": "urgent clinic open near me", "matchType": "EXACT"}, "effectiveCpcBidMicros": "4000000"}}],
+        "campaign_negatives": [],
+        "shared_negative_sets": [],
+        "shared_negative_keywords": [],
+        "account_negatives": [],
+        "rsa_inventory": [],
+    }
+    return data, resource
+
+
+def test_probe_never_applies(capsys):
+    data, _ = fixtures()
+    calls = []
+    execute("PROBE", None, SHA, "", "false", data.__getitem__, lambda p, *, validate_only: calls.append(validate_only))
+    assert calls == [True]
+    assert "MANAGEMENT_RESULT=VALIDATED_ONLY" in capsys.readouterr().out
+
+
+def test_validate_then_apply_and_readback(capsys):
+    data, resource = fixtures()
+    plan = {"action": "keyword_status", "criterion_id": "123", "status": "ENABLED"}
+    calls = []
+    def send(p, *, validate_only):
+        calls.append(validate_only)
+        if not validate_only:
+            data["keyword_inventory"][0]["adGroupCriterion"]["status"] = "ENABLED"
+            return resource
+    execute("VALIDATE", plan, SHA, "", "false", data.__getitem__, send)
+    digest = next(l.split("=", 1)[1] for l in capsys.readouterr().out.splitlines() if l.startswith("PLAN_SHA256="))
+    assert calls == [True]
+    for code, approval, sha in [("0"*64, "true", SHA), (digest, "false", SHA), (digest, "true", "b"*40)]:
+        with pytest.raises(ManagementError):
+            execute("APPLY", plan, sha, code, approval, data.__getitem__, send)
+    assert calls == [True]
+    execute("APPLY", plan, SHA, digest, "true", data.__getitem__, send)
+    assert calls == [True, True, False]
+    assert "MANAGEMENT_RESULT=APPLIED_VERIFIED" in capsys.readouterr().out
+
+
+def test_drift_scope_and_cpc_guards():
+    data, _ = fixtures()
+    data["budgets"][0]["campaignBudget"]["amountMicros"] = "20000000"
+    with pytest.raises(ManagementError, match="budget drift"):
+        check_guard(data.__getitem__)
+    data, _ = fixtures()
+    data["keyword_inventory"][0]["adGroupCriterion"]["effectiveCpcBidMicros"] = "4500000"
+    with pytest.raises(ManagementError, match="CPC"):
+        prepare({"action": "keyword_status", "criterion_id": "123", "status": "ENABLED"}, data.__getitem__)
+    for bad in [{"action": "budget", "amount": 20}, {"action": "keyword_add_paused", "text": "a", "cpc_bid_micros": 5000000}, {"action": "keyword_status", "criterion_id": "123", "status": "ENABLED", "customer": "other"}]:
+        with pytest.raises(ManagementError):
+            parse_plan(bad)
+
+
+def test_typed_create_paused_and_exact():
+    data, _ = fixtures()
+    p = prepare(parse_plan({"action": "keyword_add_paused", "text": "new urgent keyword", "cpc_bid_micros": 3000000}), data.__getitem__)
+    assert p.operation["create"]["status"] == "PAUSED"
+    assert p.operation["create"]["keyword"]["matchType"] == "EXACT"
+    p = prepare(parse_plan({"action": "negative_exact_add", "text": "example competitor"}), data.__getitem__)
+    assert p.operation["create"]["negative"] is True
+    assert p.operation["create"]["keyword"]["matchType"] == "EXACT"
+
+
+def test_rsa_preserves_pins_and_uses_copy_mask():
+    data, _ = fixtures()
+    original = [{"text": "Local Urgent Care", "pinnedField": "HEADLINE_1"}, {"text": "Call Our Clinic"}, {"text": "Office Visits"}]
+    descriptions = [{"text": "Check availability online."}, {"text": "Call for scheduling."}]
+    data["rsa_inventory"] = [{"campaign": {"id": URGENT}, "adGroup": {"id": WALK_IN, "status": "ENABLED"},
+                              "adGroupAd": {"status": "ENABLED", "ad": {"id": "55", "type": "RESPONSIVE_SEARCH_AD", "finalUrls": ["https://example.test"], "responsiveSearchAd": {"headlines": original, "descriptions": descriptions}}}}]
+    plan = parse_plan({"action": "rsa_copy", "ad_id": "55", "headlines": original + [{"text": "View Appointment Times"}], "descriptions": descriptions})
+    p = prepare(plan, data.__getitem__)
+    assert p.endpoint == "ads"
+    assert p.operation["updateMask"] == "responsiveSearchAd.headlines,responsiveSearchAd.descriptions"
+    assert "finalUrls" not in p.operation["update"]
+    plan["headlines"][0] = {"text": "Unpinned"}
+    with pytest.raises(ManagementError, match="pinned"):
+        prepare(plan, data.__getitem__)
+
+
+def test_rest_validation_and_safe_errors():
+    captured = []
+    def handler(req):
+        captured.append((str(req.url), json.loads(req.content)))
+        return httpx.Response(200, json={}, headers={"request-id": "test"})
+    p = Prepared("adGroupCriteria", {"update": {"resourceName": ROOT + "/adGroupCriteria/" + WALK_IN + "~123", "status": "ENABLED"}, "updateMask": "status"}, {})
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        assert mutate(client, "secret", p, validate_only=True) is None
+    assert captured[0][0].endswith("/adGroupCriteria:mutate")
+    assert captured[0][1]["validateOnly"] is True
+    assert captured[0][1]["partialFailure"] is False
+    with httpx.Client(transport=httpx.MockTransport(lambda req: httpx.Response(403, json={"error": {"message": "PRIVATE", "details": [{"errors": [{"errorCode": {"authorizationError": "USER_PERMISSION_DENIED"}}]}]}}))) as client:
+        with pytest.raises(ManagementError) as exc:
+            mutate(client, "secret", p, validate_only=True)
+    assert "USER_PERMISSION_DENIED" in str(exc.value)
+    assert "PRIVATE" not in str(exc.value) and "secret" not in str(exc.value)
+
+
+def test_keyword_coverage_changes_invalidate_approved_plan(capsys):
+    data, _ = fixtures()
+    plan = {"action": "keyword_status", "criterion_id": "123", "status": "ENABLED"}
+    calls = []
+    def send(p, *, validate_only):
+        calls.append(validate_only)
+    execute("VALIDATE", plan, SHA, "", "false", data.__getitem__, send)
+    digest = next(l.split("=", 1)[1] for l in capsys.readouterr().out.splitlines() if l.startswith("PLAN_SHA256="))
+    data["campaign_negatives"].append({"campaign": {"id": URGENT}, "campaignCriterion": {"keyword": {"text": "another term", "matchType": "EXACT"}}})
+    with pytest.raises(ManagementError, match="hash mismatch"):
+        execute("APPLY", plan, SHA, digest, "true", data.__getitem__, send)
+    assert calls == [True]

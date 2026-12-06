@@ -1,0 +1,50 @@
+# Google Ads direct management — operator runbook (Issue #151)
+
+Date: 2026-12-06. Initial implementation, pending Jenkins and live acceptance. Account: 652-510-3588 USD Pacific. Existing reporting job is read-only. This is separate from application deployment and Google Data Manager. No new Google Ads mutation performed during infrastructure setup.
+
+## 1. Preserve existing authentication and scope
+
+Existing `drfarah-google-data-manager-sa-json` and standalone reporting job continue to work. Do not change their privileges or revoke credentials used by offline conversion workflows. Use the **same Google Cloud project** with already enabled Google Ads API and production API access; determine project ID from the existing key locally without sharing it. In Google Cloud Console → IAM & Admin → Service Accounts create e.g. `drfarah-ads-management`. No project Owner/Editor IAM role is needed merely for Ads authorization. Prefer organization-approved secure identity/key management; current Jenkins ADC flow expects a service-account JSON file. If key creation is disallowed by policy, stop and arrange approved authentication, do not disable organization policy. Create/download a JSON key only if permitted; store securely and remove uncontrolled local copies after Jenkins import. Never paste key/token into chat, repo, console or build parameters.
+
+In Google Ads advertiser account 652-510-3588 → Admin → Access and security → Users → + → service account email → **Standard** → Add account. Direct access to this advertiser only; no manager-wide access, Admin, billing or user administration needed for these operations. Confirm Google Cloud project access level and permissible use if a validate-only call is denied. Current read success without developer token is proven; developer tokens sunset Sep 9, 2026. A valid read token does not establish write authorization.
+
+Sources: https://developers.google.com/google-ads/api/docs/oauth/service-accounts
+https://developers.google.com/google-ads/api/docs/oauth/access-model
+https://developers.google.com/google-ads/api/docs/api-policy/access-levels
+https://developers.google.com/google-ads/api/docs/api-policy/developer-token
+
+## 2. First accept source and migrate read-only job
+
+After exact new dev CI green, configure existing `drfarah-google-ads-api-validate`:
+- Pipeline script from SCM, Git repository `https://github.com/ben-edu/project_drfarah.git`, existing Git credentials unchanged.
+- Branch Specifier `*/dev`, Script Path `jenkins/google-ads/Jenkinsfile`.
+- Save and first manual run. Jenkins may show old choices until it loads the new Jenkinsfile. Then run `REPORT=inventory`, `OUTPUT_FORMAT=summary`, dates blank. All static reports have no serving date filters. Check exact `REPORT_SOURCE_COMMIT` and SUCCESS. If a GAQL report fails, preserve previous validated reporting path, provide report/request ID and safe error, do not invent data. Manager-owned shared lists may require manager-side readback. Keep old feature branch until repoint and green inventory are verified; then resolve #144 supersession and safe branch cleanup separately.
+
+## 3. New credential and manual management job
+
+In restricted Jenkins folder/domain: Manage Jenkins / Credentials → Add Credentials → Secret file; upload permitted management service-account JSON, ID **drfarah-google-ads-management-sa-json**, description Google Ads management for this advertiser. No secret values in Git. Restrict job build/configure/replay/credentials to trusted operators; credential must not be exposed to untrusted jobs/agents, PR builds, or arbitrary users. Use a trusted Docker-capable agent with the existing Harbor robot credential and access to the pinned API image; if shared agents allow untrusted jobs, isolate first.
+
+New Item → Pipeline → name **drfarah-google-ads-management**. Pipeline script from SCM → Git, same repository/SCM credential as reporting. Branch Specifier = **full reviewed immutable commit SHA** after green CI, not a mutable feature branch. Script Path `jenkins/google-ads-management/Jenkinsfile`. No webhook, SCM polling, or cron; job must be manual. Restrict input approval to authorized operator via job/folder ACL. Disable concurrent builds in code. The pinned API image is the previously proven reporting image; runner modules are mounted read-only. Keep credential lifetime and API-version upgrade on maintenance agenda.
+
+First run default `MODE=PROBE`, `PLAN_JSON` and `APPROVED_PLAN_SHA256` blank. Job runs mocked safety tests without Google credentials. Probe reads current account/budgets/schedules/keyword state and submits a **validateOnly=true** update for one existing paused $4-or-less Exact candidate; it never sends a real mutation. Expected `MUTATE_VALIDATE_ONLY=true`, `VALIDATE_ONLY=PASS`, `MANAGEMENT_RESULT=VALIDATED_ONLY`, Finished SUCCESS. If no unique paused candidate or budget/schedule drift, stop and review. For 403, capture safe error code/request ID, verify direct user role and project permission; do not broaden privilege blindly. No production changes in probe.
+
+## 4. Typed plans and actual write gates
+
+Supported initial plan JSON, one operation per run, actual IDs from inventory (examples use illustrative ids; do not run without review):
+- `{"action":"keyword_status","criterion_id":"123","status":"ENABLED"}` or PAUSED, Walk-In only, existing positive Exact, effective CPC <= $4.
+- `{"action":"keyword_add_paused","text":"example urgent term","cpc_bid_micros":4000000}` (created PAUSED, Exact, no duplicate literal text).
+- `{"action":"negative_exact_add","text":"example competitor query"}` (Urgent campaign only, Exact).
+- `{"action":"rsa_copy","ad_id":"123","headlines":[{"text":"Headline A"},{"text":"Headline B"},{"text":"Headline C"}],"descriptions":[{"text":"Description A"},{"text":"Description B"}]}` (actual complete reviewed lists, preserve existing pinned assets and unmodified URLs/status, only existing nonshared RSA in two enabled Urgent groups).
+
+A plan is a proposed change, not authorization. Review actual keyword/negative coverage and clinical intake/cutoffs, claims, ad copy and cost before considering enabling any term. Exact matches may include close variants; same budget does not guarantee same spend. No raw GAQL or arbitrary mutate fields exposed. Initial code does NOT support budgets/bids/schedules/campaign status edits, sitelink writes, other campaigns or automated recommendations; later add explicitly scoped reviewed adapters.
+
+Run `MODE=VALIDATE` with exact plan JSON, blank approval hash. Save nonsecret CHANGE_PREVIEW and PLAN_SHA256, confirm VALIDATE_ONLY=PASS. The digest includes exact code commit, account, guard, plan, before-state and keyword coverage. Operator explicitly reviews all changes and authorizes exact plan. For APPLY, repeat same source/JSON, paste exact digest, click Build and approve Jenkins manual input. Pipeline re-reads live state, revalidates the operation, blocks if state differs, writes one operation (partialFailure=false), reads it back and verifies budget/schedule guard. Only MANAGEMENT_RESULT=APPLIED_VERIFIED is completion. Digest is a binding check, not a signature or substitute for Jenkins access controls. No automatic retries after ambiguous network or readback errors; inspect actual live state and change history first. Read + mutate is not a cross-request transaction; serialize approved operator activity. Preserve before copy/status for a reviewed inverse plan; creation rollback (pause/remove negative) not supported by this initial tool, use explicit native UI review if necessary. Never promise zero cost merely because a budget is unchanged. No patient identifiers or clinical records in plans or outputs.
+
+Sources: https://developers.google.com/google-ads/api/docs/concepts/api-structure
+https://developers.google.com/google-ads/api/rest/common/mutate
+https://developers.google.com/google-ads/api/docs/responsive-search-ads/mutate-ads
+https://developers.google.com/google-ads/api/reference/rpc/v26/MutateAdGroupCriteriaRequest
+
+## 5. Recurrence and next steps
+
+Read-only reporting remains safe for scheduled reviews after live validation. Set a separate read-only schedule for R01 weekday and R02/R03 weekly previous complete week, validate actual trigger/timezone and delivery; no automatic mutations. This turn does not configure Jenkins ACL, credential, schedules or execution. Close #151 only after operator source migration, live inventory, permission probe, actual reviewed write and independent readback, and documented handoff. No new API privileges assumed from read success.
