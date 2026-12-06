@@ -4,7 +4,7 @@ import httpx
 import pytest
 from app.services.google_ads_management import (
     ROOT, URGENT, TRAVELER, LOCAL, WALK_IN, DAYS, BUDGETS, ManagementError,
-    Prepared, execute, mutate, parse_plan, prepare, check_guard,
+    Prepared, PreparedBatch, execute, mutate, parse_plan, prepare, check_guard, prepare_rsa_batch,
 )
 
 SHA = "a" * 40
@@ -126,3 +126,73 @@ def test_keyword_coverage_changes_invalidate_approved_plan(capsys):
     with pytest.raises(ManagementError, match="hash mismatch"):
         execute("APPLY", plan, SHA, digest, "true", data.__getitem__, send)
     assert calls == [True]
+
+
+def rsa_batch_fixture():
+    data, _ = fixtures()
+    original = [{"text": "Local Urgent Care"}, {"text": "Call Our Clinic"}, {"text": "Office Visits"}]
+    descriptions = [{"text": "Check availability online."}, {"text": "Call for scheduling."}]
+    plans = []
+    for ad_id, group in (("55", WALK_IN), ("56", "196894367450")):
+        data["rsa_inventory"].append({
+            "campaign": {"id": URGENT}, "adGroup": {"id": group, "status": "ENABLED"},
+            "adGroupAd": {"status": "ENABLED", "ad": {"id": ad_id, "type": "RESPONSIVE_SEARCH_AD",
+                       "finalUrls": ["https://example.test"], "responsiveSearchAd": {"headlines": original[:], "descriptions": descriptions[:]}}}
+        })
+        plans.append({"action": "rsa_copy", "ad_id": ad_id, "headlines": original + [{"text": "View Appointment Times"}],
+                      "descriptions": descriptions})
+    return data, {"action": "rsa_batch", "plans": plans}
+
+
+def test_rsa_batch_atomic_validate_and_apply(capsys):
+    data, plan = rsa_batch_fixture()
+    calls = []
+    def handler(req):
+        body = json.loads(req.content)
+        assert str(req.url).endswith("/ads:mutate")
+        assert body["partialFailure"] is False
+        assert len(body["operations"]) == 2
+        calls.append(body["validateOnly"])
+        if body["validateOnly"]:
+            return httpx.Response(200, json={})
+        for row, op in zip(data["rsa_inventory"], body["operations"]):
+            row["adGroupAd"]["ad"]["responsiveSearchAd"] = op["update"]["responsiveSearchAd"]
+        return httpx.Response(200, json={"results": [{"resourceName": op["update"]["resourceName"]} for op in body["operations"]]})
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        send = lambda p, *, validate_only: mutate(client, "secret", p, validate_only=validate_only)
+        execute("VALIDATE", plan, SHA, "", "false", data.__getitem__, send)
+        digest = next(l.split("=", 1)[1] for l in capsys.readouterr().out.splitlines() if l.startswith("PLAN_SHA256="))
+        assert calls == [True]
+        for code, approval, sha in [("0"*64, "true", SHA), (digest, "false", SHA), (digest, "true", "b"*40)]:
+            with pytest.raises(ManagementError):
+                execute("APPLY", plan, sha, code, approval, data.__getitem__, send)
+        assert calls == [True]
+        execute("APPLY", plan, SHA, digest, "true", data.__getitem__, send)
+        assert calls == [True, True, False]
+        assert "MANAGEMENT_RESULT=APPLIED_VERIFIED" in capsys.readouterr().out
+
+
+def test_rsa_batch_rejects_mixed_duplicate_and_drift(capsys):
+    data, plan = rsa_batch_fixture()
+    for items in ([plan["plans"][0], plan["plans"][0]], [plan["plans"][0], {"action": "keyword_status", "criterion_id": "123", "status": "ENABLED"}]):
+        with pytest.raises(ManagementError):
+            prepare_rsa_batch({"action": "rsa_batch", "plans": items}, data.__getitem__)
+    calls = []
+    def send(p, *, validate_only):
+        calls.append(validate_only)
+        assert validate_only
+    execute("VALIDATE", plan, SHA, "", "false", data.__getitem__, send)
+    digest = next(l.split("=", 1)[1] for l in capsys.readouterr().out.splitlines() if l.startswith("PLAN_SHA256="))
+    data["rsa_inventory"][1]["adGroupAd"]["ad"]["finalUrls"] = ["https://changed.test"]
+    with pytest.raises(ManagementError, match="hash mismatch"):
+        execute("APPLY", plan, SHA, digest, "true", data.__getitem__, send)
+    assert calls == [True]
+
+
+def test_rsa_batch_fails_on_bad_api_response():
+    data, plan = rsa_batch_fixture()
+    _, _, batch = prepare_rsa_batch(plan, data.__getitem__)
+    for payload in ({"results": [{"resourceName": ROOT + "/ads/55"}]}, {"results": [{"resourceName": ROOT + "/ads/56"}, {"resourceName": ROOT + "/ads/55"}]}, {"partialFailureError": {"code": 3}}):
+        with httpx.Client(transport=httpx.MockTransport(lambda req: httpx.Response(200, json=payload))) as client:
+            with pytest.raises(ManagementError):
+                mutate(client, "secret", batch, validate_only=False)

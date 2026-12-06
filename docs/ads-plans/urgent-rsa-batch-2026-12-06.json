@@ -1,0 +1,135 @@
+{
+  "action": "rsa_batch",
+  "plans": [
+    {
+      "action": "rsa_copy",
+      "ad_id": "829963008380",
+      "headlines": [
+        {
+          "text": "Walk-In Urgent Care"
+        },
+        {
+          "text": "Same-Day Urgent Care"
+        },
+        {
+          "text": "Urgent Care Beverly Hills"
+        },
+        {
+          "text": "Physician-Led Urgent Care"
+        },
+        {
+          "text": "Same-Day When Available"
+        },
+        {
+          "text": "Book an Urgent Care Visit"
+        },
+        {
+          "text": "Call for Availability"
+        },
+        {
+          "text": "Beverly Hills Clinic"
+        },
+        {
+          "text": "Urgent Visit From $250"
+        },
+        {
+          "text": "Care During Clinic Hours"
+        },
+        {
+          "text": "Check Today's Availability"
+        },
+        {
+          "text": "Request Your Visit Online"
+        },
+        {
+          "text": "Same-Day Appointment Request"
+        },
+        {
+          "text": "Non-Emergency Medical Care"
+        },
+        {
+          "text": "Local Beverly Hills Doctor"
+        }
+      ],
+      "descriptions": [
+        {
+          "text": "Need care today? Same-day Beverly Hills visits may be available during clinic hours."
+        },
+        {
+          "text": "Request an appointment online or call the clinic to check current availability."
+        },
+        {
+          "text": "Physician-led urgent care in Beverly Hills with clear pricing and convenient booking."
+        },
+        {
+          "text": "For life-threatening emergencies, call 911. This clinic is not an emergency department."
+        }
+      ]
+    },
+    {
+      "action": "rsa_copy",
+      "ad_id": "829832740743",
+      "headlines": [
+        {
+          "text": "Urgent Care Beverly Hills"
+        },
+        {
+          "text": "Physician-Led Urgent Care"
+        },
+        {
+          "text": "Same-Day When Available"
+        },
+        {
+          "text": "Beverly Hills Medical Care"
+        },
+        {
+          "text": "Book an Urgent Care Visit"
+        },
+        {
+          "text": "Call Dr. Farah Urgent Care"
+        },
+        {
+          "text": "Convenient Local Clinic"
+        },
+        {
+          "text": "Care During Clinic Hours"
+        },
+        {
+          "text": "Urgent Visit From $250"
+        },
+        {
+          "text": "Private Medical Setting"
+        },
+        {
+          "text": "Check Appointment Times"
+        },
+        {
+          "text": "Request Your Visit Online"
+        },
+        {
+          "text": "Non-Emergency Medical Care"
+        },
+        {
+          "text": "Local Beverly Hills Doctor"
+        },
+        {
+          "text": "Weekday Clinic Appointments"
+        }
+      ],
+      "descriptions": [
+        {
+          "text": "Physician-led urgent care in Beverly Hills. Same-day visits when available."
+        },
+        {
+          "text": "Book online or call the clinic for urgent medical care during regular clinic hours."
+        },
+        {
+          "text": "Convenient Beverly Hills location with clear pricing and online appointment requests."
+        },
+        {
+          "text": "For life-threatening emergencies, call 911. This clinic is not an emergency department."
+        }
+      ]
+    }
+  ]
+}

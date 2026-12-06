@@ -48,3 +48,11 @@ https://developers.google.com/google-ads/api/reference/rpc/v26/MutateAdGroupCrit
 ## 5. Recurrence and next steps
 
 Read-only reporting remains safe for scheduled reviews after live validation. Set a separate read-only schedule for R01 weekday and R02/R03 weekly previous complete week, validate actual trigger/timezone and delivery; no automatic mutations. This turn does not configure Jenkins ACL, credential, schedules or execution. Close #151 only after operator source migration, live inventory, permission probe, actual reviewed write and independent readback, and documented handoff. No new API privileges assumed from read success.
+
+## 6. 2026-12-06 approval handoff correction and RSA-only atomic batch
+
+For immutable full commit SHA, **disable Lightweight checkout** in the Jenkins SCM configuration (initial attempt fetched SHA as a branch). Management APPLY /5 failed before mutate despite operator input approval: a fixed declarative environment value overwrote later assignment. Corrected gate uses a local boolean in the same script scope, explicit withEnv binding, and shell MODE/approval assertion. Check OPERATOR_APPROVAL=GRANTED and APPROVAL_HANDOFF=true for APPLY; NOT_REQUIRED and false for VALIDATE/PROBE. No operator-supplied approval flag. Python verifies digest and approval again. Never bypass these gates.
+
+New typed JSON `{"action":"rsa_batch","plans":[...two to five distinct rsa_copy plans...]}`. Only existing nonshared Urgent RSAs within already allowed enabled ad groups; no mixed types or duplicate targets. One AdsService mutate with partialFailure=false; all operations validate together, all commit or fail together according to the API. Readback verifies each returned resource and exact copy and final budget/schedule guard. Readback/network errors after a mutation do not prove rollback; reconcile before retry. Review exact preview before approving. New code changes source SHA, so previous digests are invalid. Use the reviewed batch plan at docs/ads-plans/urgent-rsa-batch-2026-12-06.json. Re-pin after exact dev CI green; first VALIDATE with blank hash, then APPLY with fresh hash and explicit manual approval. Do not use prior single-RSA hash. No writes in first failed APPLY, and no new write until this corrected path is accepted.
+
+Reference: https://developers.google.com/google-ads/api/docs/mutating/service-mutates

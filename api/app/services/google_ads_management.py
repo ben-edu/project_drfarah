@@ -221,12 +221,36 @@ def prepare(plan, read):
                     "updateMask": "responsiveSearchAd.headlines,responsiveSearchAd.descriptions"}, before)
 
 
+@dataclass(frozen=True)
+class PreparedBatch:
+    endpoint: str
+    operations: list[dict[str, Any]]
+
+
+def prepare_rsa_batch(plan, read):
+    exact_keys(plan, ("action", "plans"))
+    items = plan["plans"]
+    require(isinstance(items, list) and 2 <= len(items) <= 5, "RSA batch requires 2 to 5 plans")
+    require(all(isinstance(p, dict) and p.get("action") == "rsa_copy" for p in items), "batch supports RSA copy only")
+    plans = [parse_plan(p) for p in items]
+    require(len({p["ad_id"] for p in plans}) == len(plans), "duplicate RSA target")
+    # Read a single inventory snapshot per preparation for all RSA targets.
+    rows = read("rsa_inventory")
+    prepared = [prepare(p, lambda report: rows if report == "rsa_inventory" else read(report)) for p in plans]
+    require(all(p.endpoint == "ads" for p in prepared), "invalid RSA batch endpoint")
+    return plans, prepared, PreparedBatch("ads", [p.operation for p in prepared])
+
+
 def mutate(client, token, prepared, *, validate_only):
     require(prepared.endpoint in {"adGroupCriteria", "campaignCriteria", "ads"}, "unsupported mutation endpoint")
+    is_batch = isinstance(prepared, PreparedBatch)
+    if is_batch:
+        require(prepared.endpoint == "ads" and 2 <= len(prepared.operations) <= 5, "invalid mutation batch")
+    operations = prepared.operations if is_batch else [prepared.operation]
     try:
         response = client.post(API_ROOT + "/" + ROOT + "/" + prepared.endpoint + ":mutate",
                                headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"},
-                               json={"operations": [prepared.operation], "validateOnly": validate_only, "partialFailure": False})
+                               json={"operations": operations, "validateOnly": validate_only, "partialFailure": False})
     except httpx.HTTPError:
         fail("mutation transport failed; if APPLY, reconcile inventory before retrying")
     request_id = response.headers.get("request-id", "")
@@ -252,9 +276,13 @@ def mutate(client, token, prepared, *, validate_only):
         require(not payload.get("results"), "unexpected mutation results on validation")
         return None
     results = payload.get("results", [])
-    result = one(results, "mutation result")
-    require(isinstance(result.get("resourceName"), str) and result["resourceName"].startswith(ROOT + "/"), "invalid mutation resource response")
-    return result["resourceName"]
+    require(isinstance(results, list) and len(results) == len(operations), "mutation result count mismatch; reconcile before retry")
+    require(all(isinstance(result, dict) and isinstance(result.get("resourceName"), str) and result["resourceName"].startswith(ROOT + "/") for result in results), "invalid mutation resource response")
+    resources = [result["resourceName"] for result in results]
+    if is_batch:
+        require(resources == [op["update"]["resourceName"] for op in operations], "batch result targets mismatch; reconcile before retry")
+        return resources
+    return resources[0]
 
 
 def verify(plan, prepared, resource, read):
@@ -308,12 +336,49 @@ def keyword_context(plan, read):
     return {name: digest(sorted(read(name), key=canonical)) for name in reports}
 
 
+def execute_rsa_batch(mode, plan, source_commit, expected_digest, human_approval, read, send):
+    require(mode in ("VALIDATE", "APPLY"), "RSA batch requires VALIDATE or APPLY")
+    guard = check_guard(read)
+    plans, prepared, batch = prepare_rsa_batch(plan, read)
+    envelope = {"source_commit": source_commit, "account": CUSTOMER_ID, "guard": guard,
+                "plan": {"action": "rsa_batch", "plans": plans},
+                "before": [p.before for p in prepared], "endpoint": batch.endpoint,
+                "operations": batch.operations}
+    fingerprint = digest(envelope)
+    print("CHANGE_PREVIEW=" + canonical(envelope), flush=True)
+    print("PLAN_SHA256=" + fingerprint, flush=True)
+    if mode == "APPLY":
+        require(human_approval == "true", "Jenkins manual approval required")
+        require(isinstance(expected_digest, str) and hmac.compare_digest(fingerprint, expected_digest), "approved hash mismatch; revalidate current state")
+    send(batch, validate_only=True)
+    print("VALIDATE_ONLY=PASS; no change made by validation", flush=True)
+    if mode == "VALIDATE":
+        print("MANAGEMENT_RESULT=VALIDATED_ONLY", flush=True)
+        return
+    current_plans, current_prepared, current_batch = prepare_rsa_batch(plan, read)
+    require(check_guard(read) == guard and current_plans == plans and current_prepared == prepared
+            and current_batch == batch, "state changed after validation; stop")
+    # One AdsService request, partialFailure=false; no sequential partial writes.
+    resources = send(current_batch, validate_only=False)
+    print("MUTATION_RETURNED_RESOURCES=" + canonical(resources), flush=True)
+    require(isinstance(resources, list) and resources == [op["update"]["resourceName"] for op in batch.operations],
+            "batch mutation resources mismatch; reconcile before retry")
+    rows = read("rsa_inventory")
+    snapshot = lambda report: rows if report == "rsa_inventory" else read(report)
+    after = [verify(p, b, resource, snapshot) for p, b, resource in zip(plans, prepared, resources)]
+    require(check_guard(read) == guard, "post-change budget/schedule verification failed")
+    print("READBACK=" + canonical(after), flush=True)
+    print("MANAGEMENT_RESULT=APPLIED_VERIFIED", flush=True)
+
+
 def execute(mode, plan, source_commit, expected_digest, human_approval, read, send):
     require(mode in ("PROBE", "VALIDATE", "APPLY"), "invalid mode")
     require(isinstance(source_commit, str) and re.fullmatch(r"[0-9a-f]{40}", source_commit), "invalid source commit")
     if mode == "PROBE":
         require(not plan and not expected_digest, "probe accepts no plan or approval hash")
         plan = probe_plan(read)
+    if isinstance(plan, dict) and plan.get("action") == "rsa_batch":
+        return execute_rsa_batch(mode, plan, source_commit, expected_digest, human_approval, read, send)
     plan = parse_plan(plan)
     guard = check_guard(read)
     prepared = prepare(plan, read)
