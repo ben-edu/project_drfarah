@@ -251,27 +251,34 @@ def create_appointment(
 @router.post("/internal/cleanup-ci", status_code=200)
 def cleanup_ci(
     authorization: str | None = Header(None, alias="Authorization"),
+    appointment_id: int | None = Query(default=None, ge=1),
     db: Session = Depends(get_db),
 ):
-    """Delete CI smoke-test appointments older than 1 hour."""
-    expected_token = f"Bearer {settings.cleanup_token}"
+    """Staging-only cleanup of authorized CI fixtures.
 
-    if not authorization or authorization != expected_token:
+    An exact id tears down the current smoke appointment immediately.
+    Without an id, retain the one-hour orphan recovery window.
+    The source predicate is mandatory even for an exact id.
+    """
+    if (
+        settings.ENVIRONMENT != "staging"
+        or not settings.CLEANUP_TOKEN
+        or not authorization
+        or not compare_digest(authorization.encode("utf-8"), f"Bearer {settings.CLEANUP_TOKEN}".encode("utf-8"))
+    ):
         raise HTTPException(status_code=401, detail="Unauthorized")
 
-    cutoff = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=1)
+    query = db.query(Appointment).filter(Appointment.source == "ci")
+    if appointment_id is not None:
+        query = query.filter(Appointment.id == appointment_id)
+    else:
+        cutoff = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=1)
+        query = query.filter(Appointment.created_at < cutoff)
 
-    deleted = (
-        db.query(Appointment)
-        .filter(
-            Appointment.source == "ci",
-            Appointment.created_at < cutoff,
-        )
-        .delete(synchronize_session="fetch")
-    )
+    deleted = query.delete(synchronize_session="fetch")
     db.commit()
 
-    logger.info("CI cleanup: deleted %d old CI appointments", deleted)
+    logger.info("CI cleanup: deleted %d CI appointment(s)", deleted)
     return {"deleted": deleted}
 
 

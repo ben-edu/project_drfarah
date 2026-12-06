@@ -118,3 +118,7 @@ Same-day booking main/5 SUCCESS on `f22a3597...` after owner staging acceptance.
 ## 2026-12-06 Admin/Telegram checkpoint
 
 Telegram staging E2E delivered and staging disabled before main promotion; production activation and smoke pending. Admin archive (#150) added on dev: verify role restrictions, cancellation before removal, archived filter, restore without extra notifications, retained data and no physical purge. R07 after deploy; no real patient record deletion.
+
+## 2026-12-06 Staging parity / CI hygiene
+
+For R07 release acceptance, compare deployed scheduling code hashes, nonpatient hours/service config, and aggregate slot availability in both environments; differences in occupancy are expected and must be explained. Current discrepancy traced to 2 CI fixtures plus 1 unidentified non-CI staging appointment. CI smoke uses LA today and exact fixture teardown; orphan recovery remains. Keep #147 open until real weekday test; never remove real appointments to force parity.

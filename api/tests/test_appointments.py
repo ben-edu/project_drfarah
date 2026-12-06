@@ -399,16 +399,77 @@ class TestAppointmentCreate:
             resp = client.post("/api/v1/internal/cleanup-ci")
             assert resp.status_code == 401
 
-    def test_cleanup_ci_with_valid_token(self, seeded_db, test_app_setup):
-        app = test_app_setup
-        with _client(app) as client:
+    def test_cleanup_ci_with_valid_token(self, seeded_db, test_app_setup, monkeypatch):
+        from app.routers import appointments as router
+
+        monkeypatch.setattr(router.settings, "ENVIRONMENT", "staging")
+        monkeypatch.setattr(router.settings, "CLEANUP_TOKEN", "test-cleanup-token")
+        with _client(test_app_setup) as client:
             resp = client.post(
                 "/api/v1/internal/cleanup-ci",
                 headers={"Authorization": "Bearer test-cleanup-token"},
             )
             assert resp.status_code == 200
-            body = resp.json()
-            assert "deleted" in body
+            assert resp.json() == {"deleted": 0}
+
+    def test_cleanup_ci_exact_id_and_orphan_guard(self, seeded_db, test_app_setup, monkeypatch):
+        from app.models.appointment import Appointment
+        from app.routers import appointments as router
+
+        monkeypatch.setattr(router.settings, "ENVIRONMENT", "staging")
+        monkeypatch.setattr(router.settings, "CLEANUP_TOKEN", "test-ci-secret")
+        y, m, d = _next_working_day(seeded_db)
+        headers = {"Authorization": "Bearer test-ci-secret"}
+        root = "/api/v1/internal/cleanup-ci"
+        with patch.object(router, "send_appointment_emails"):
+            with _client(test_app_setup) as client:
+                ids = []
+                for hour, source in [(9, "ci"), (10, "ci"), (11, None)]:
+                    payload = {
+                        **VALID_APPOINTMENT,
+                        "service_code": "urgent-care",
+                        "starts_at": _slot_at(y, m, d, hour, 0),
+                    }
+                    if source:
+                        payload["source"] = source
+                    response = client.post(
+                        "/api/v1/appointments", json=payload,
+                        headers={"X-CI-Token": "test-ci-secret"},
+                    )
+                    assert response.status_code == 201, response.text
+                    ids.append(response.json()["id"])
+                assert client.post(root, headers=headers).json() == {"deleted": 0}
+                assert client.post(root + f"?appointment_id={ids[0]}").status_code == 401
+                assert client.post(root + f"?appointment_id={ids[2]}", headers=headers).json() == {"deleted": 0}
+                assert client.post(root + f"?appointment_id={ids[0]}", headers=headers).json() == {"deleted": 1}
+                assert client.post(root + f"?appointment_id={ids[0]}", headers=headers).json() == {"deleted": 0}
+                seeded_db.expire_all()
+                assert seeded_db.get(Appointment, ids[0]) is None
+                assert seeded_db.get(Appointment, ids[2]) is not None
+                orphan = seeded_db.get(Appointment, ids[1])
+                orphan.created_at = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=2)
+                seeded_db.commit()
+                assert client.post(root, headers=headers).json() == {"deleted": 1}
+                seeded_db.expire_all()
+                assert seeded_db.get(Appointment, ids[1]) is None
+                assert seeded_db.get(Appointment, ids[2]) is not None
+
+    def test_cleanup_ci_rejects_production_and_empty_token(self, seeded_db, test_app_setup, monkeypatch):
+        from app.routers import appointments as router
+
+        monkeypatch.setattr(router.settings, "CLEANUP_TOKEN", "test-ci-secret")
+        monkeypatch.setattr(router.settings, "ENVIRONMENT", "prod")
+        with _client(test_app_setup) as client:
+            assert client.post(
+                "/api/v1/internal/cleanup-ci?appointment_id=1",
+                headers={"Authorization": "Bearer test-ci-secret"},
+            ).status_code == 401
+            monkeypatch.setattr(router.settings, "ENVIRONMENT", "staging")
+            monkeypatch.setattr(router.settings, "CLEANUP_TOKEN", "")
+            assert client.post(
+                "/api/v1/internal/cleanup-ci",
+                headers={"Authorization": "Bearer "},
+            ).status_code == 401
 
     def test_vip_mobile_buffer_respected(self, seeded_db, test_app_setup):
         """VIP mobile visit has 15-min buffer before and after."""

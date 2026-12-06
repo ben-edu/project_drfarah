@@ -335,6 +335,7 @@ pipeline {
         expression { env.CI_CHANGE_SCOPE == 'full' }
       }
       steps {
+        sh 'python3 scripts/tests/test_staging_booking_smoke.py'
         dir('api') {
           sh '''
             set -eu
@@ -1625,101 +1626,13 @@ HESTIA_PREFLIGHT
           echo ""
           echo "=== Staging availability endpoint ==="
 
-          START_DATE="$(date -d '+1 day' '+%Y-%m-%d' 2>/dev/null || date -v+1d '+%Y-%m-%d')"
-          END_DATE="$(date -d '+14 days' '+%Y-%m-%d' 2>/dev/null || date -v+14d '+%Y-%m-%d')"
-
-          AVAIL_JSON="$(
-            curl -sS \
-              "${STAGING_API_URL}/api/v1/availability?service_code=${SERVICE_CODE}&start_date=${START_DATE}&end_date=${END_DATE}" \
-              || true
-          )"
-
-          if [ -z "$AVAIL_JSON" ]; then
-            echo "FAIL: availability endpoint returned empty response"
-            exit 1
-          fi
-
-          SLOT_COUNT="$(
-            echo "$AVAIL_JSON" \
-            | python3 -c "import json,sys; d=json.load(sys.stdin); print(len(d.get('slots',[])))" \
-            2>/dev/null || echo "0"
-          )"
-
-          if [ "$SLOT_COUNT" -eq 0 ]; then
-            echo "FAIL: no available slots in 14-day window for $SERVICE_CODE"
-            echo "$AVAIL_JSON"
-            exit 1
-          fi
-
-          SLOT_START="$(
-            echo "$AVAIL_JSON" \
-            | python3 -c "import json,sys; d=json.load(sys.stdin); print(d['slots'][0]['starts_at'])"
-          )"
-
-          echo "Availability returned ${SLOT_COUNT} slot(s)."
-          echo "First available slot: $SLOT_START"
-
-          # The deprecated /api/v1/bookings endpoint is covered by API tests.
-          # Do not POST it from CI because it sends an operational email by design.
-
-          echo ""
-          echo "=== Staging appointment smoke test ==="
-
-          APPT_RESPONSE="$(mktemp)"
-          APPT_PAYLOAD="$(mktemp)"
-
-          # Build the JSON with python3 to avoid shell/Groovy quoting issues.
-          SERVICE_CODE="$SERVICE_CODE" SLOT_START="$SLOT_START" \
-            python3 -c '
-import json, os
-print(json.dumps({
-    "service_code": os.environ["SERVICE_CODE"],
-    "starts_at": os.environ["SLOT_START"],
-    "first_name": "Jenkins",
-    "last_name": "SmokeTest",
-    "email": "smoke-test@example.com",
-    "phone": "+1-555-000-0000",
-    "reason_category": "General appointment request",
-    "source": "ci",
-}))
-' > "$APPT_PAYLOAD"
-
+          # Use the clinic calendar, test same-day if a safe future slot
+          # exists, and immediately tear down exactly the CI fixture created.
+          # The credential is inherited from withCredentials, never printed.
           set +x
-          appt_status="$(
-            curl -sS \
-              -o "$APPT_RESPONSE" \
-              -w '%{http_code}' \
-              -X POST \
-              -H 'Content-Type: application/json' \
-              -H "X-CI-Token: $CLEANUP_TOKEN" \
-              --data-binary "@$APPT_PAYLOAD" \
-              "${STAGING_API_URL}/api/v1/appointments" \
-              || true
-          )"
+          STAGING_API_URL="$STAGING_API_URL" SERVICE_CODE="$SERVICE_CODE" \
+            python3 scripts/staging-booking-smoke.py
           set -x
-
-          rm -f "$APPT_PAYLOAD"
-          if [ "$appt_status" = "201" ]; then
-            echo "Appointment smoke test: HTTP 201 (created)"
-            # The CI appointment carries source=ci and is removed by the
-            # cleanup step at the start of the next health-check run, keeping
-            # repeated dev builds idempotent. No teardown needed here.
-          elif [ "$appt_status" = "409" ]; then
-            # 409 proves the endpoint is live and the double-booking exclusion
-            # constraint is working. A prior CI appointment still holds the slot;
-            # this is a healthy signal, not a failure. The start-of-run cleanup
-            # frees source=ci appointments on the next build.
-            echo "Appointment smoke test: HTTP 409 (slot held by exclusion constraint) — treated as PASS"
-          else
-            echo "FAIL: appointment smoke test returned HTTP $appt_status"
-            echo "Response body:"
-            cat "$APPT_RESPONSE"
-            rm -f "$APPT_RESPONSE"
-            exit 1
-          fi
-
-          echo "Appointment endpoint returned HTTP 201."
-          rm -f "$APPT_RESPONSE"
 
           echo ""
           echo "=== Immutable image verification ==="

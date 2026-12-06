@@ -164,14 +164,12 @@ document this limitation and are skipped when running against SQLite.
 
 ## CI cleanup mechanism
 
-The internal endpoint `POST /api/v1/internal/cleanup-ci` requires a
-pre-shared token (`Authorization: Bearer <token>`) and deletes
-appointments where `source='ci'` and `created_at < now() - 1 hour`.
+The internal endpoint `POST /api/v1/internal/cleanup-ci` is staging-only and requires a nonempty pre-shared token (`Authorization: Bearer <token>`) from server-side Secret / Jenkins credentials. Without an ID it deletes only `source='ci'` records older than one hour (orphan recovery). With `?appointment_id=<id>` it deletes only that exact CI-marked fixture immediately; non-CI records are untouched. Production and empty token are rejected.
 
-- Token stored in ConfigMap (operational, not a secret)
-- Only deletes CI-marked records — never touches real appointments
-- 1-hour grace period prevents race conditions
-- Jenkins calls this before each smoke test to clean up previous runs
+- Jenkins starts at clinic-local today, uses the 14-day booking window, and checks initial POST 201 plus duplicate 409.
+- A five-minute minimum margin for smoke selection is not a patient lead-time policy.
+- The smoke tears down the exact created CI fixture in finally and requires deletion confirmation; a crash or lost response can leave an orphan for the next age-based recovery.
+- Do not clean non-CI appointments automatically or copy production patient data into staging.
 
 ## Migrations
 

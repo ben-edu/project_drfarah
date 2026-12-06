@@ -178,3 +178,8 @@ Owner requested Issue #148 execution after main green. Verified exact release SH
 ## Appointment removal and Telegram cutover — 2026-12-06
 
 Owner accepted Telegram staging end-to-end (sent=1, failed=0), disabled staging (enabled=false, pending=0), chose same bot/channel for sequential production reuse. Exact green dev `5361764...` promoted to main; production activation/smoke pending. For admin appointment removal (#150), default to reversible archive, not physical destruction: clinic-admin only, terminal status required, preserve appointment and linked records, restore visibility without status change or email. Active appointment cancellation remains explicit. No permanent purge policy approved. CI/staging gates apply.
+
+
+## Staging capacity parity and CI fixture lifecycle — 2026-12-06
+
+Paired runtime check proved identical hours, service durations/buffers and scheduling logic, but 3 occupied staging appointments (2 CI) vs 0 production on Dec 7. Staging noon availability is a data/test contamination issue; do not copy production patients or remove unverified non-CI records. CI creates with reserved authenticated source=ci only on staging, requires 201 plus duplicate 409, cleans exact returned ID immediately in finally, and retains age-based orphan recovery. Smoke window now starts clinic-local today with 5-minute smoke-only safety margin. API cleanup restricted to staging and nonempty valid token. Five local mocked script tests passed; API and deployed Jenkins evidence pending. Reopen #147 until Monday real same-day acceptance; keep Telegram production activation and admin promotion gated.

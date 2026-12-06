@@ -2,11 +2,21 @@
 
 > **Live unified resume document.** Continue from this file + `ROADMAP.md`; live systems remain authoritative for their own state.
 
-**Last updated:** 2026-12-05  
+**Last updated:** 2026-12-06  
 **Repository:** `ben-edu/project_drfarah`  
 **Canonical branch:** `dev`  
 **Production branch:** `main`  
 **Canonical roadmap:** `ROADMAP.md`
+
+---
+
+## 0AA. 2026-12-06 — Staging capacity disparity diagnosed; CI fixture teardown correction
+
+**Runtime evidence (operator paired read-only diagnostic, 01:15 PST):** Staging deployed image 5361764..., production f22a3597... at time of diagnostic. Scheduling service identical Git blob 7d6a77f3... in both; appointments router differs by notification integration. Both active hours Mon–Fri 09:00–17:00, same four service duration/buffer settings; no blocked periods on Dec 7. Staging had three non-cancelled appointments overlapping Dec 7 (two source=ci, one non-CI), production zero. Urgent/traveler 19 vs 31 choices, first 12:00 vs 09:00; mobile 16 vs 28, first 12:15 vs 09:15; rejuvenation 15 vs 27, first 12:15 vs 09:15. Data occupancy explains observed discrepancy, not scheduling logic. Non-CI row must be identified by authorized operator; never assume it is synthetic. No live record was removed by assistant. No production data copied into staging. GitHub main/6 later SUCCESS, but actual runtime image after build still requires readback.
+
+**#147 REOPENED:** Previous owner staging acceptance was not a real same-day test. Sunday clinic closed; Monday Dec 7 working-hours acceptance pending. #150 archive on dev/3 pending when diagnostic arrived; cancel and archive only verified synthetic non-CI appointment, confirm availability. Existing CI cleanup retained one-hour orphan recovery and previously left every successful fixture until next build. Corrected Jenkins smoke to use LA today..+13, validate timestamps, choose earliest safe slot (five-minute test-only margin), require initial 201 and duplicate 409, exact source=ci ID teardown in finally; production host rejected. API cleanup restricted to staging + nonempty authenticated token; exact ID deletion still filters source=ci, age-based fallback unchanged for orphan fixtures. Five exact-blob standard-library mock tests passed locally (both Git blob hashes checked); API/Postgres tests added, Jenkins live integration pending. Process kill/lost create response may still leave an orphan for age-based cleanup; not a guarantee of zero residue under all failures.
+
+**Sequence:** finish current dev build(s), run read-only paired diagnostic again and authorized staging-only cleanup of residual CI fixtures after no smoke is running; inspect normal test row via Admin, archive/restore acceptance #150. Exact final dev CI/staging acceptance before further main promotion. Telegram main/6 SUCCESS verified but production activation remains held until operator confirms readiness/clinic approval and same-day decision; staged bot disabled. Monday test production availability only, synthetic same-day booking on staging; retain #147 open. No new clinical schedule or lead-time rule.
 
 ---
 
