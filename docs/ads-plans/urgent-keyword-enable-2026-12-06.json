@@ -1,0 +1,15 @@
+{
+  "action": "keyword_update_batch",
+  "plans": [
+    {
+      "action": "keyword_status",
+      "criterion_id": "707363207732",
+      "status": "ENABLED"
+    },
+    {
+      "action": "keyword_status",
+      "criterion_id": "851240975646",
+      "status": "ENABLED"
+    }
+  ]
+}

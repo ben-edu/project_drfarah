@@ -103,6 +103,11 @@ def parse_plan(value):
         digits(value["criterion_id"])
         require(value["status"] in ("ENABLED", "PAUSED"), "invalid target status")
         return value
+    if action == "keyword_bid":
+        exact_keys(value, ("action", "criterion_id", "cpc_bid_micros"))
+        digits(value["criterion_id"])
+        require(type(value["cpc_bid_micros"]) is int and 0 < value["cpc_bid_micros"] <= 4_000_000, "CPC exceeds limit")
+        return value
     if action == "keyword_add_paused":
         exact_keys(value, ("action", "text", "cpc_bid_micros"))
         text(value["text"], 80)
@@ -180,14 +185,19 @@ class Prepared:
 
 def prepare(plan, read):
     action = plan["action"]
-    if action == "keyword_status":
+    if action in ("keyword_status", "keyword_bid"):
         row = one([r for r in walk_rows(read) if str(r.get("adGroupCriterion", {}).get("criterionId")) == plan["criterion_id"]], "keyword")
         before = keyword_view(row)
         require(before["resourceName"] == ROOT + "/adGroupCriteria/" + WALK_IN + "~" + plan["criterion_id"], "criterion scope mismatch")
         require(before["negative"] is False and before["keyword"].get("matchType") == "EXACT"
-                and before["status"] in ("PAUSED", "ENABLED") and before["status"] != plan["status"], "not a change to an existing positive Exact keyword")
+                and before["status"] in ("PAUSED", "ENABLED"), "not an existing positive Exact keyword")
         require(0 < before["cpc_bid_micros"] <= 4_000_000, "effective CPC above approved ceiling")
-        return Prepared("adGroupCriteria", {"update": {"resourceName": before["resourceName"], "status": plan["status"]}, "updateMask": "status"}, before)
+        if action == "keyword_status":
+            require(before["status"] != plan["status"], "keyword already matches target status")
+            return Prepared("adGroupCriteria", {"update": {"resourceName": before["resourceName"], "status": plan["status"]}, "updateMask": "status"}, before)
+        require(before["cpc_bid_micros"] != plan["cpc_bid_micros"], "keyword already matches target bid")
+        before["explicit_cpc_bid_micros"] = row["adGroupCriterion"].get("cpcBidMicros")
+        return Prepared("adGroupCriteria", {"update": {"resourceName": before["resourceName"], "cpcBidMicros": str(plan["cpc_bid_micros"])}, "updateMask": "cpcBidMicros"}, before)
     if action == "keyword_add_paused":
         rows = walk_rows(read)
         require(rows and all(r.get("adGroup", {}).get("status") == "ENABLED" for r in rows), "Walk-In group not verified enabled")
@@ -241,11 +251,27 @@ def prepare_rsa_batch(plan, read):
     return plans, prepared, PreparedBatch("ads", [p.operation for p in prepared])
 
 
+def prepare_keyword_batch(plan, read):
+    exact_keys(plan, ("action", "plans"))
+    items = plan["plans"]
+    require(isinstance(items, list) and 2 <= len(items) <= 5, "keyword batch requires 2 to 5 plans")
+    require(all(isinstance(p, dict) and p.get("action") in ("keyword_status", "keyword_bid") for p in items),
+            "keyword batch supports status and bid updates only")
+    plans = [parse_plan(p) for p in items]
+    require(len({p["criterion_id"] for p in plans}) == len(plans), "duplicate keyword target")
+    rows = read("keyword_inventory")
+    prepared = [prepare(p, lambda report: rows if report == "keyword_inventory" else read(report)) for p in plans]
+    require(all(p.endpoint == "adGroupCriteria" for p in prepared), "invalid keyword batch endpoint")
+    return plans, prepared, PreparedBatch("adGroupCriteria", [p.operation for p in prepared])
+
+
 def mutate(client, token, prepared, *, validate_only):
     require(prepared.endpoint in {"adGroupCriteria", "campaignCriteria", "ads"}, "unsupported mutation endpoint")
     is_batch = isinstance(prepared, PreparedBatch)
     if is_batch:
-        require(prepared.endpoint == "ads" and 2 <= len(prepared.operations) <= 5, "invalid mutation batch")
+        require(prepared.endpoint in ("ads", "adGroupCriteria") and 2 <= len(prepared.operations) <= 5, "invalid mutation batch")
+        require(all(isinstance(op.get("update"), dict) and "resourceName" in op["update"] for op in prepared.operations),
+                "batch must contain updates only")
     operations = prepared.operations if is_batch else [prepared.operation]
     try:
         response = client.post(API_ROOT + "/" + ROOT + "/" + prepared.endpoint + ":mutate",
@@ -287,13 +313,19 @@ def mutate(client, token, prepared, *, validate_only):
 
 def verify(plan, prepared, resource, read):
     action = plan["action"]
-    if action in ("keyword_status", "keyword_add_paused"):
+    if action in ("keyword_status", "keyword_bid", "keyword_add_paused"):
         row = one([r for r in walk_rows(read) if r.get("adGroupCriterion", {}).get("resourceName") == resource], "keyword readback")
         k = keyword_view(row)
         if action == "keyword_status":
             require(resource == prepared.before["resourceName"] and k["status"] == plan["status"]
                     and k["keyword"] == prepared.before["keyword"] and k["cpc_bid_micros"] == prepared.before["cpc_bid_micros"],
                     "keyword status readback mismatch")
+        elif action == "keyword_bid":
+            require(resource == prepared.before["resourceName"] and k["negative"] is False
+                    and k["status"] == prepared.before["status"] and k["keyword"] == prepared.before["keyword"]
+                    and k["cpc_bid_micros"] == plan["cpc_bid_micros"]
+                    and int(row["adGroupCriterion"].get("cpcBidMicros") or 0) == plan["cpc_bid_micros"],
+                    "keyword bid readback mismatch")
         else:
             require(k["status"] == "PAUSED" and k["negative"] is False and k["keyword"] == {"text": plan["text"], "matchType": "EXACT"}
                     and k["cpc_bid_micros"] == plan["cpc_bid_micros"], "created keyword readback mismatch")
@@ -329,21 +361,35 @@ def keyword_context(plan, read):
     # Fingerprint live positive/negative coverage for any keyword change,
     # including shared-set bindings. Manager-owned list contents may require
     # separate review; the operator must inspect the inventory before APPLY.
-    if plan["action"] not in ("keyword_status", "keyword_add_paused", "negative_exact_add"):
+    if plan["action"] not in ("keyword_status", "keyword_bid", "keyword_update_batch", "keyword_add_paused", "negative_exact_add"):
         return {}
     reports = ("keyword_inventory", "campaign_negatives", "shared_negative_sets",
                "shared_negative_keywords", "account_negatives")
     return {name: digest(sorted(read(name), key=canonical)) for name in reports}
 
 
-def execute_rsa_batch(mode, plan, source_commit, expected_digest, human_approval, read, send):
-    require(mode in ("VALIDATE", "APPLY"), "RSA batch requires VALIDATE or APPLY")
-    guard = check_guard(read)
-    plans, prepared, batch = prepare_rsa_batch(plan, read)
+def execute_batch(mode, plan, source_commit, expected_digest, human_approval, read, send):
+    require(mode in ("VALIDATE", "APPLY"), "batch requires VALIDATE or APPLY")
+    is_rsa = plan["action"] == "rsa_batch"
+    prepare_batch = prepare_rsa_batch if is_rsa else prepare_keyword_batch
+    inventory = "rsa_inventory" if is_rsa else "keyword_inventory"
+    def prepare_snapshot():
+        cache = {}
+        def snapshot(report):
+            if report not in cache:
+                cache[report] = read(report)
+            return cache[report]
+        guard = check_guard(snapshot)
+        plans, prepared, batch = prepare_batch(plan, snapshot)
+        context = keyword_context(plan, snapshot)
+        return guard, plans, prepared, batch, context
+    guard, plans, prepared, batch, context = prepare_snapshot()
     envelope = {"source_commit": source_commit, "account": CUSTOMER_ID, "guard": guard,
-                "plan": {"action": "rsa_batch", "plans": plans},
+                "plan": {"action": plan["action"], "plans": plans},
                 "before": [p.before for p in prepared], "endpoint": batch.endpoint,
                 "operations": batch.operations}
+    if not is_rsa:
+        envelope["keyword_context"] = context
     fingerprint = digest(envelope)
     print("CHANGE_PREVIEW=" + canonical(envelope), flush=True)
     print("PLAN_SHA256=" + fingerprint, flush=True)
@@ -355,16 +401,16 @@ def execute_rsa_batch(mode, plan, source_commit, expected_digest, human_approval
     if mode == "VALIDATE":
         print("MANAGEMENT_RESULT=VALIDATED_ONLY", flush=True)
         return
-    current_plans, current_prepared, current_batch = prepare_rsa_batch(plan, read)
-    require(check_guard(read) == guard and current_plans == plans and current_prepared == prepared
-            and current_batch == batch, "state changed after validation; stop")
-    # One AdsService request, partialFailure=false; no sequential partial writes.
+    current_guard, current_plans, current_prepared, current_batch, current_context = prepare_snapshot()
+    require(current_guard == guard and current_plans == plans and current_prepared == prepared
+            and current_batch == batch and current_context == context, "state changed after validation; stop")
+    # One typed service request, partialFailure=false; no sequential partial writes.
     resources = send(current_batch, validate_only=False)
     print("MUTATION_RETURNED_RESOURCES=" + canonical(resources), flush=True)
     require(isinstance(resources, list) and resources == [op["update"]["resourceName"] for op in batch.operations],
             "batch mutation resources mismatch; reconcile before retry")
-    rows = read("rsa_inventory")
-    snapshot = lambda report: rows if report == "rsa_inventory" else read(report)
+    rows = read(inventory)
+    snapshot = lambda report: rows if report == inventory else read(report)
     after = [verify(p, b, resource, snapshot) for p, b, resource in zip(plans, prepared, resources)]
     require(check_guard(read) == guard, "post-change budget/schedule verification failed")
     print("READBACK=" + canonical(after), flush=True)
@@ -377,8 +423,8 @@ def execute(mode, plan, source_commit, expected_digest, human_approval, read, se
     if mode == "PROBE":
         require(not plan and not expected_digest, "probe accepts no plan or approval hash")
         plan = probe_plan(read)
-    if isinstance(plan, dict) and plan.get("action") == "rsa_batch":
-        return execute_rsa_batch(mode, plan, source_commit, expected_digest, human_approval, read, send)
+    if isinstance(plan, dict) and plan.get("action") in ("rsa_batch", "keyword_update_batch"):
+        return execute_batch(mode, plan, source_commit, expected_digest, human_approval, read, send)
     plan = parse_plan(plan)
     guard = check_guard(read)
     prepared = prepare(plan, read)

@@ -4,7 +4,7 @@ import httpx
 import pytest
 from app.services.google_ads_management import (
     ROOT, URGENT, TRAVELER, LOCAL, WALK_IN, DAYS, BUDGETS, ManagementError,
-    Prepared, PreparedBatch, execute, mutate, parse_plan, prepare, check_guard, prepare_rsa_batch,
+    Prepared, PreparedBatch, execute, mutate, parse_plan, prepare, check_guard, prepare_rsa_batch, prepare_keyword_batch,
 )
 
 SHA = "a" * 40
@@ -196,3 +196,107 @@ def test_rsa_batch_fails_on_bad_api_response():
         with httpx.Client(transport=httpx.MockTransport(lambda req: httpx.Response(200, json=payload))) as client:
             with pytest.raises(ManagementError):
                 mutate(client, "secret", batch, validate_only=False)
+
+
+def keyword_batch_fixture():
+    import copy
+    data, _ = fixtures()
+    row = copy.deepcopy(data["keyword_inventory"][0])
+    row["adGroupCriterion"].update(criterionId="124", resourceName=ROOT + "/adGroupCriteria/" + WALK_IN + "~124",
+                                   keyword={"text": "urgent care near me walk in clinic", "matchType": "EXACT"})
+    data["keyword_inventory"].append(row)
+    plan = {"action": "keyword_update_batch", "plans": [
+        {"action": "keyword_status", "criterion_id": "123", "status": "ENABLED"},
+        {"action": "keyword_status", "criterion_id": "124", "status": "ENABLED"}]}
+    return data, plan
+
+
+def test_keyword_batch_atomic_validate_apply_and_readback(capsys):
+    data, plan = keyword_batch_fixture()
+    calls = []
+    def handler(req):
+        body = json.loads(req.content)
+        assert str(req.url).endswith("/adGroupCriteria:mutate")
+        assert body["partialFailure"] is False
+        assert len(body["operations"]) == 2
+        calls.append(body["validateOnly"])
+        if body["validateOnly"]:
+            return httpx.Response(200, json={})
+        for row, op in zip(data["keyword_inventory"], body["operations"]):
+            assert op["updateMask"] == "status"
+            row["adGroupCriterion"]["status"] = op["update"]["status"]
+        return httpx.Response(200, json={"results": [{"resourceName": op["update"]["resourceName"]} for op in body["operations"]]})
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        send = lambda p, *, validate_only: mutate(client, "secret", p, validate_only=validate_only)
+        execute("VALIDATE", plan, SHA, "", "false", data.__getitem__, send)
+        digest = next(l.split("=", 1)[1] for l in capsys.readouterr().out.splitlines() if l.startswith("PLAN_SHA256="))
+        for code, approval, sha in [("0"*64, "true", SHA), (digest, "false", SHA), (digest, "true", "b"*40)]:
+            with pytest.raises(ManagementError):
+                execute("APPLY", plan, sha, code, approval, data.__getitem__, send)
+        assert calls == [True]
+        execute("APPLY", plan, SHA, digest, "true", data.__getitem__, send)
+        assert calls == [True, True, False]
+        assert "MANAGEMENT_RESULT=APPLIED_VERIFIED" in capsys.readouterr().out
+        assert all(r["adGroupCriterion"]["status"] == "ENABLED" for r in data["keyword_inventory"])
+
+
+def test_keyword_batch_rejects_duplicate_wrong_scope_and_already_enabled():
+    data, plan = keyword_batch_fixture()
+    with pytest.raises(ManagementError, match="duplicate"):
+        prepare_keyword_batch({"action": "keyword_update_batch", "plans": [plan["plans"][0]] * 2}, data.__getitem__)
+    with pytest.raises(ManagementError):
+        prepare_keyword_batch({"action": "keyword_update_batch", "plans": [plan["plans"][0], {"action": "negative_exact_add", "text": "x"}]}, data.__getitem__)
+    data["keyword_inventory"][1]["adGroup"]["id"] = "999"
+    with pytest.raises(ManagementError):
+        prepare_keyword_batch(plan, data.__getitem__)
+    data, plan = keyword_batch_fixture()
+    data["keyword_inventory"][1]["adGroupCriterion"]["status"] = "ENABLED"
+    with pytest.raises(ManagementError, match="already matches"):
+        prepare_keyword_batch(plan, data.__getitem__)
+
+
+def test_keyword_batch_stops_on_coverage_drift(capsys):
+    data, plan = keyword_batch_fixture()
+    calls = []
+    def send(p, *, validate_only):
+        calls.append(validate_only)
+        assert validate_only
+    execute("VALIDATE", plan, SHA, "", "false", data.__getitem__, send)
+    digest = next(l.split("=", 1)[1] for l in capsys.readouterr().out.splitlines() if l.startswith("PLAN_SHA256="))
+    data["campaign_negatives"].append({"campaign": {"id": URGENT}, "campaignCriterion": {"keyword": {"text": "new negative"}}})
+    with pytest.raises(ManagementError, match="hash mismatch"):
+        execute("APPLY", plan, SHA, digest, "true", data.__getitem__, send)
+    assert calls == [True]
+
+
+def test_keyword_batch_rechecks_state_after_validation(capsys):
+    data, plan = keyword_batch_fixture()
+    calls = []
+    def send(p, *, validate_only):
+        calls.append(validate_only)
+        assert validate_only
+        if len(calls) == 2:
+            data["shared_negative_keywords"].append({"sharedCriterion": {"keyword": {"text": "changed"}}})
+    execute("VALIDATE", plan, SHA, "", "false", data.__getitem__, send)
+    digest = next(l.split("=", 1)[1] for l in capsys.readouterr().out.splitlines() if l.startswith("PLAN_SHA256="))
+    with pytest.raises(ManagementError, match="state changed"):
+        execute("APPLY", plan, SHA, digest, "true", data.__getitem__, send)
+    assert calls == [True, True]
+
+
+def test_keyword_bid_is_sparse_capped_and_verified(capsys):
+    data, resource = fixtures()
+    plan = {"action": "keyword_bid", "criterion_id": "123", "cpc_bid_micros": 3500000}
+    assert prepare(parse_plan(plan), data.__getitem__).operation == {
+        "update": {"resourceName": resource, "cpcBidMicros": "3500000"}, "updateMask": "cpcBidMicros"}
+    with pytest.raises(ManagementError):
+        parse_plan({**plan, "cpc_bid_micros": 4000001})
+    def send(p, *, validate_only):
+        if not validate_only:
+            data["keyword_inventory"][0]["adGroupCriterion"].update(cpcBidMicros="3500000", effectiveCpcBidMicros="3500000")
+            return resource
+    execute("VALIDATE", plan, SHA, "", "false", data.__getitem__, send)
+    digest = next(l.split("=", 1)[1] for l in capsys.readouterr().out.splitlines() if l.startswith("PLAN_SHA256="))
+    execute("APPLY", plan, SHA, digest, "true", data.__getitem__, send)
+    assert "MANAGEMENT_RESULT=APPLIED_VERIFIED" in capsys.readouterr().out
+    assert data["keyword_inventory"][0]["adGroupCriterion"]["status"] == "PAUSED"

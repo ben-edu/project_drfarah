@@ -231,6 +231,23 @@ def test_inventory_uses_no_date_filters():
     assert tuple(c[c.index("--report") + 1] for c in calls) == RUNNER["INVENTORY"]
     assert all("--start" not in c and "--end" not in c for c in calls)
 
+def test_operator_review_combines_static_and_dated_reports_once():
+    import json
+    calls = []
+    def fake_run(cmd, **kwargs):
+        calls.append(cmd)
+        return SimpleNamespace(returncode=0, stderr="", stdout=json.dumps({"rows": []}))
+    with redirect_stdout(io.StringIO()):
+        status = RUNNER["main"]({"REPORT_KIND": "operator_review", "ADS_START_DATE": "2026-11-23",
+                                 "ADS_END_DATE": "2026-12-05"}, run=fake_run, today=date(2026, 12, 6))
+    assert status == 0
+    names = [c[c.index("--report") + 1] for c in calls]
+    assert len(names) == len(set(names))
+    assert set(names) == set(RUNNER["INVENTORY"]) | set(RUNNER["FULL_AUDIT"]) | {"recommendation_keywords"}
+    for c, name in zip(calls, names):
+        assert ("--start" in c) == (name in RUNNER["DATED_REPORTS"])
+
+
 if __name__ == "__main__":
     # Runs in a Python 3.12 container without external dependencies or API credentials.
     # Kept outside api/tests because root Jenkins' API pytest container mounts only api/.

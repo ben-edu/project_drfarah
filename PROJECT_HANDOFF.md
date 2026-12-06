@@ -10,6 +10,16 @@
 
 ---
 
+## 0AE. 2026-12-06 — Owner directs first-party API expansion and remaining selected keyword activation
+
+**DECISION:** Owner explicitly requests direct Google Ads API/Jenkins as the primary path, no Windsor for these operations; extend necessary typed capabilities rather than relying on external subscription. Owner explicitly authorizes enabling the two selected existing Exact keywords (no bid or budget increase). Previous Windsor activation attempt had no returned execution receipt in chat; actual live keyword state unknown, verify before any write. Clinical acceptance/claim accuracy and keyword coverage still need verification; owner wants no unnecessary delay. 
+
+**CODE:** Add scoped keyword_bid and keyword_update_batch (2–5 distinct Exact Walk-In targets, one atomic adGroupCriteria request, current coverage + source fingerprint, fresh guard/revalidation/manual gate and per-target readback); keep $4 CPC ceiling, $10/$5 budgets and existing schedule. Add read-only operator_review composite selection and regression cases; exact CI and live acceptance pending. See docs/JENKINS_GOOGLE_ADS_MANAGEMENT_RUNBOOK.md §7 and docs/ads-plans/urgent-keyword-enable-2026-12-06.json. No current live change from this code commit. Remaining broader direct API adapters documented in runbook; no unlimited raw mutate or new privileges.
+
+**NEXT TODAY:** after exact new dev CI green, reporting job on dev REPORT=operator_review, summary, Nov 23–Dec 5 (or chosen closed period). Verify REPORT_SOURCE_COMMIT, actual two keyword statuses/text/CPC, negative coverage, recent RSA policy/strength, settings and recommendations. If both already ENABLED, no repeat; if both PAUSED and reviewed coverage/claims pass, repin management job to exact green SHA, VALIDATE reviewed keyword batch then same plan/digest APPLY with explicit Jenkins approval; if one paused use single typed plan. Confirm live readback and guard. Promote exact accepted dev to main only after CI/staging and full diff/ancestry; verify production CI/smoke. Then doctor-facing English report with actual evidence (booking same-day deployed, Monday clinical-day acceptance outstanding; Telegram verified; ads changes and spend; no false completed-visit claim). Defer recurring cadence setup, billing/Rules native check, #144 cleanup, Matomo/SEO and remaining adapters not essential for today's activation; retain in roadmap. No direct Jenkins console/action access in ChatGPT; operator runs jobs. No production ref move yet.
+
+---
+
 ## 0AD. 2026-12-06 — Corrected management Jenkins APPLY /7 accepted (#151)
 
 **FACT — operator-supplied Jenkins console evidence:** GitHub exact dev `7274865eea6a93234514c5669eac5a811662ea37` Jenkins dev/6 SUCCESS. Management VALIDATE (15:04 console) checked out this exact SHA, 15 mocked tests passed, OPERATOR_APPROVAL=NOT_REQUIRED, APPROVAL_HANDOFF=false, two RSA operations, validateOnly request b5RO747LhEvm06QssK65LQ, VALIDATED_ONLY and SUCCESS. Reviewed digest `554cfc7a35639ac36715aaf8808c37a617b84690433cc5a11f2604a670118774`.

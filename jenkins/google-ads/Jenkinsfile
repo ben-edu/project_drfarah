@@ -18,7 +18,7 @@ pipeline {
   parameters {
     choice(
       name: 'REPORT',
-      choices: ['full_audit', 'inventory', 'keyword_inventory', 'campaign_negatives', 'shared_negative_sets', 'shared_negative_keywords', 'rsa_inventory', 'campaign_assets', 'ad_group_assets', 'account_assets', 'account_negatives', 'account', 'budgets', 'schedules', 'recommendations', 'recommendation_keywords', 'auto_apply', 'campaigns', 'daily', 'ad_groups', 'search_terms', 'changes'],
+      choices: ['full_audit', 'operator_review', 'inventory', 'keyword_inventory', 'campaign_negatives', 'shared_negative_sets', 'shared_negative_keywords', 'rsa_inventory', 'campaign_assets', 'ad_group_assets', 'account_assets', 'account_negatives', 'account', 'budgets', 'schedules', 'recommendations', 'recommendation_keywords', 'auto_apply', 'campaigns', 'daily', 'ad_groups', 'search_terms', 'changes'],
       description: 'Read only. Inventory includes live keywords, negatives, RSA and linked assets; no date filter on inventory.'
     )
     string(name: 'START_DATE', defaultValue: '', description: 'Optional YYYY-MM-DD (blank = last 7 days in America/Los_Angeles)')

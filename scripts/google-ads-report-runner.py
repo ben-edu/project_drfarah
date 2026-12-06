@@ -16,7 +16,7 @@ from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 ALLOWED_REPORTS = (
-    "inventory", "keyword_inventory", "campaign_negatives", "shared_negative_sets", "shared_negative_keywords", "rsa_inventory", "campaign_assets", "ad_group_assets", "account_assets", "account_negatives", "full_audit", "account", "budgets", "schedules", "recommendations", "recommendation_keywords", "auto_apply", "campaigns", "daily",
+    "operator_review", "inventory", "keyword_inventory", "campaign_negatives", "shared_negative_sets", "shared_negative_keywords", "rsa_inventory", "campaign_assets", "ad_group_assets", "account_assets", "account_negatives", "full_audit", "account", "budgets", "schedules", "recommendations", "recommendation_keywords", "auto_apply", "campaigns", "daily",
     "ad_groups", "search_terms", "changes",
 )
 FULL_AUDIT = (
@@ -24,6 +24,7 @@ FULL_AUDIT = (
     "ad_groups", "search_terms", "changes",
 )
 INVENTORY = ("account", "budgets", "campaigns", "schedules", "keyword_inventory", "campaign_negatives", "shared_negative_sets", "shared_negative_keywords", "rsa_inventory", "campaign_assets", "ad_group_assets", "account_assets", "account_negatives",)
+OPERATOR_REVIEW = tuple(dict.fromkeys(INVENTORY + FULL_AUDIT + ("recommendation_keywords",)))
 DATED_REPORTS = {"daily", "ad_groups", "search_terms", "changes"}
 
 
@@ -242,7 +243,7 @@ def main(env: dict[str, str] | None = None, run=subprocess.run, today: date | No
         print(str(exc), file=sys.stderr)
         return 2
 
-    reports = FULL_AUDIT if report == "full_audit" else INVENTORY if report == "inventory" else (report,)
+    reports = OPERATOR_REVIEW if report == "operator_review" else FULL_AUDIT if report == "full_audit" else INVENTORY if report == "inventory" else (report,)
     print(f"REPORT_WINDOW={start.isoformat()}..{end.isoformat()} (America/Los_Angeles)", flush=True)
     for item in reports:
         print(f"===== {item.upper()} =====", flush=True)

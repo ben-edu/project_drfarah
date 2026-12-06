@@ -12,7 +12,7 @@ pipeline {
   }
   parameters {
     choice(name: 'MODE', choices: ['PROBE', 'VALIDATE', 'APPLY'], description: 'PROBE and VALIDATE never change Ads. APPLY requires reviewed hash and manual confirmation.')
-    text(name: 'PLAN_JSON', defaultValue: '', description: 'Typed single operation or rsa_batch; blank for PROBE. No credentials or raw API requests.')
+    text(name: 'PLAN_JSON', defaultValue: '', description: 'Typed single operation, rsa_batch or keyword_update_batch; blank for PROBE. No credentials or raw API requests.')
     string(name: 'APPROVED_PLAN_SHA256', defaultValue: '', description: 'Exact digest from successful VALIDATE preview. Required for APPLY only.')
   }
   environment {
